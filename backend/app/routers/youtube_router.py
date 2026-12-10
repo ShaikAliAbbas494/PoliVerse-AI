@@ -22,6 +22,11 @@ from app.services.stance_service import (
     analyze_stance
 )
 
+from app.services.target_matcher import (
+    mentions_target,
+    is_ambiguous_target
+)
+
 from app.database import get_db
 
 from app.crud import (
@@ -36,6 +41,20 @@ router = APIRouter(
     prefix="/youtube",
     tags=["YouTube"]
 )
+
+
+# =========================================================
+# TARGET RELEVANCE FUNCTION
+# =========================================================
+# Uses the shared alias table and matcher in
+# app/services/target_matcher.py (same as stance_service).
+
+def is_target_mentioned(
+    text: str,
+    target: str
+) -> bool:
+
+    return mentions_target(text, target)
 
 
 @router.post("/fetch-comments")
@@ -54,6 +73,19 @@ def fetch_comments(
         raise HTTPException(
             status_code=400,
             detail="Target leader or party is required"
+        )
+
+    # Reject inputs such as "BRS KCR", "KCR vs Revanth" or
+    # "Harish Rao BRS": they name several known targets, or a
+    # known target plus unrelated words, so the analysis
+    # target would be unclear.
+    if is_ambiguous_target(target):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Enter one leader or party, for example "
+                "KCR, BRS, Revanth Reddy, BJP or Congress"
+            )
         )
 
 

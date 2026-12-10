@@ -15,48 +15,15 @@ UNCERTAIN = "Uncertain"
 # -----------------------------------------
 # KNOWN TARGET ALIASES
 # -----------------------------------------
+# One shared alias table and matcher for the
+# whole app: app/services/target_matcher.py
 
-TARGET_ALIASES = {
-
-    "revanth reddy": [
-        "revanth reddy",
-        "revanth",
-        "రేవంత్ రెడ్డి",
-        "రేవంత్",
-        "రేవంతన్న",
-        "రేవంత్ అన్న"
-    ],
-
-    "kcr": [
-        "kcr",
-        "k chandrasekhar rao",
-        "chandrasekhar rao",
-        "కేసీఆర్",
-        "కెసిఆర్",
-        "కెసిఆర్",
-        "జై కేసీఆర్"
-    ],
-
-    "bjp": [
-        "bjp",
-        "bharatiya janata party",
-        "భారతీయ జనతా పార్టీ"
-    ],
-
-    "congress": [
-        "congress",
-        "indian national congress",
-        "కాంగ్రెస్"
-    ],
-
-    "brs": [
-        "brs",
-        "bharat rashtra samithi",
-        "bharat rastra samithi",
-        "బీఆర్ఎస్",
-        "బిఆర్ఎస్"
-    ]
-}
+from app.services.target_matcher import (  # noqa: E402
+    TARGET_ALIASES,
+    resolve_target,
+    mentions_target as shared_mentions_target,
+    mentions_other_target
+)
 
 
 # -----------------------------------------
@@ -187,41 +154,32 @@ def normalize_text(text: str) -> str:
 
 def get_target_terms(target: str):
 
-    normalized_target = normalize_text(target)
+    key = resolve_target(target)
 
-    # Check known target aliases
-    for key, aliases in TARGET_ALIASES.items():
+    if key is None:
+        return [normalize_text(target)]
 
-        if (
-            normalized_target == key
-            or normalized_target in aliases
-        ):
-            return aliases
+    spec = TARGET_ALIASES[key]
 
-    # Unknown target:
-    # use the target itself
-    return [normalized_target]
+    return (
+        spec["acronyms"]
+        + spec["words"]
+        + spec["substrings"]
+    )
 
 
 # -----------------------------------------
 # TARGET DETECTION
 # -----------------------------------------
+# Shared matcher (app/services/target_matcher.py),
+# same rules as the YouTube router.
 
 def mentions_target(
     text: str,
     target: str
 ) -> bool:
 
-    normalized = normalize_text(text)
-
-    target_terms = get_target_terms(target)
-
-    for term in target_terms:
-
-        if term and term in normalized:
-            return True
-
-    return False
+    return shared_mentions_target(text, target)
 
 
 # -----------------------------------------
@@ -233,25 +191,7 @@ def mentions_other_politician(
     target: str
 ) -> bool:
 
-    normalized = normalize_text(text)
-
-    target_terms = get_target_terms(target)
-
-    for key, aliases in TARGET_ALIASES.items():
-
-        # Skip current target
-        if any(
-            alias in target_terms
-            for alias in aliases
-        ):
-            continue
-
-        for alias in aliases:
-
-            if alias in normalized:
-                return True
-
-    return False
+    return mentions_other_target(text, target)
 
 
 # -----------------------------------------
