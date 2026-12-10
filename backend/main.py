@@ -8,6 +8,7 @@ from app import models
 from app.routers.youtube_router import router as youtube_router
 from app.routers.sentiment_router import router as sentiment_router
 from app.routers.dataset_router import router as dataset_router
+from app.routers.comparison_router import router as comparison_router
 
 
 # -----------------------------------------
@@ -50,6 +51,7 @@ app.add_middleware(
 app.include_router(youtube_router)
 app.include_router(sentiment_router)
 app.include_router(dataset_router)
+app.include_router(comparison_router)
 
 
 # -----------------------------------------
