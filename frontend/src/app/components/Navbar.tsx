@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 const navItems = [
@@ -186,6 +187,14 @@ export default function Navbar() {
             );
           })}
 
+          {/* Separate route, not an on-page section */}
+          <Link
+            href="/compare"
+            className="rounded-full border border-[#138a55]/25 px-5 py-2.5 text-[11px] font-black text-[#138a55] transition-all duration-300 hover:bg-[#edf7f0]"
+          >
+            Compare
+          </Link>
+
         </nav>
 
 
@@ -217,6 +226,15 @@ export default function Navbar() {
             MOBILE HOME BUTTON
         ================================================= */}
 
+        <div className="flex items-center gap-2 md:hidden">
+
+        <Link
+          href="/compare"
+          className="rounded-full bg-[#edf7f0] px-3 py-2 text-[10px] font-black text-[#138a55]"
+        >
+          Compare
+        </Link>
+
         <a
           href="#home"
           onClick={(event) =>
@@ -227,6 +245,8 @@ export default function Navbar() {
         >
           ↑
         </a>
+
+        </div>
 
       </div>
 
