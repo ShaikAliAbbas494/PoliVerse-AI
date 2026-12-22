@@ -148,7 +148,7 @@ def create_sentiment(
         # -------------------------------------
 
         prediction=prediction,
-        confidence=str(confidence),
+        confidence=float(confidence),
 
         # -------------------------------------
         # TARGET-AWARE POLITICAL STANCE

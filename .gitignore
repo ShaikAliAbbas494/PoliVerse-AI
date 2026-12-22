@@ -31,3 +31,8 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Database backups and migration evidence (contain or describe
+# collected comments; keep them outside the repository)
+*.dump
+*.dump.manifest.json

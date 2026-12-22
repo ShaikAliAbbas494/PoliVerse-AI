@@ -1,0 +1,5 @@
+# Development and test dependencies (install with:
+#   pip install -r requirements-dev.txt)
+-r requirements.txt
+
+pytest>=9.2,<10.0

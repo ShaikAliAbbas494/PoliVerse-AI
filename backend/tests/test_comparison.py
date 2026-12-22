@@ -5,8 +5,8 @@ Run from the backend folder:
     venv\\Scripts\\python -m pytest tests -v
 
 Uses an in-memory SQLite database. PostgreSQL, the YouTube API
-and the ML models are never touched, and main.py (which runs
-create_all on PostgreSQL when imported) is never imported.
+and the ML models are never touched, and main.py (which loads
+the YouTube service and the models when imported) is never imported.
 """
 
 import os
@@ -507,8 +507,8 @@ class Router(ComparisonTestCase):
         self.assertIn(("/compare", ("GET",)), routes)
 
     def test_registered_in_main(self):
-        # Read main.py as text: importing it would run create_all
-        # against PostgreSQL.
+        # Read main.py as text: importing it loads the YouTube
+        # service and the sentiment model.
         path = os.path.join(os.path.dirname(__file__), "..", "main.py")
         with open(path, encoding="utf-8") as f:
             source = f.read()

@@ -2,6 +2,7 @@ from sqlalchemy import (
     Column,
     Integer,
     String,
+    Float,
     Text,
     TIMESTAMP,
     ForeignKey,
@@ -200,7 +201,7 @@ class Sentiment(Base):
     )
 
     confidence = Column(
-        String(20)
+        Float
     )
 
     # -------------------------------------

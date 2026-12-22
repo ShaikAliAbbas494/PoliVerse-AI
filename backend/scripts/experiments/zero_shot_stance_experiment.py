@@ -1,3 +1,9 @@
+# Standalone zero-shot stance experiment (not a test).
+# Downloads and runs MoritzLaurer/mDeBERTa-v3-base-mnli-xnli.
+# Moved from backend/test_target_stance.py so pytest never
+# collects it. Run manually from the backend folder:
+#     venv\Scripts\python scripts\experiments\zero_shot_stance_experiment.py
+
 from transformers import pipeline
 
 

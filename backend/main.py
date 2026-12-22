@@ -1,9 +1,15 @@
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
 
-from app.database import engine, Base
-from app import models
+from app.database import engine  # also loads backend/.env
+from app import models  # noqa: F401  (registers the YouTube ORM models)
+from app.migration_status import warn_if_database_behind
+from app.cors_settings import cors_allowed_origins
 
 from app.routers.youtube_router import router as youtube_router
 from app.routers.sentiment_router import router as sentiment_router
@@ -12,10 +18,28 @@ from app.routers.comparison_router import router as comparison_router
 
 
 # -----------------------------------------
-# CREATE DATABASE TABLES
+# DATABASE SCHEMA: ALEMBIC ONLY
 # -----------------------------------------
+# Tables are created and changed only by Alembic migrations
+# (backend/alembic, docs/database.md). Startup never creates tables:
+# it only READS the migration version and logs a warning when the
+# database is behind or not under Alembic. The API starts anyway.
 
-Base.metadata.create_all(bind=engine)
+logger = logging.getLogger("uvicorn.error")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Blocking database read: run it off the event loop.
+    status = await run_in_threadpool(warn_if_database_behind, engine)
+    app.state.migration_status = status
+    logger.info(
+        "Database migration status: %s (current %s, head %s)",
+        status.get("state"),
+        ",".join(status.get("current", ())) or "none",
+        ",".join(status.get("head", ())) or "unknown",
+    )
+    yield
 
 
 # -----------------------------------------
@@ -24,20 +48,22 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="PoliVerse AI",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 
 # -----------------------------------------
 # CORS CONFIGURATION
 # -----------------------------------------
+# Default: http://localhost:3000 and http://127.0.0.1:3000 only.
+# Set CORS_ALLOWED_ORIGINS in backend/.env to change the list (for
+# example to add the LAN address); see app/cors_settings.py. An invalid
+# entry stops the API at startup.
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000"
-    ],
+    allow_origins=cors_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -87,11 +113,9 @@ def status():
 def db_test():
     try:
         with engine.connect() as connection:
-
             result = connection.execute(
                 text("SELECT current_database();")
             )
-
             db_name = result.scalar()
 
         return {
@@ -100,7 +124,6 @@ def db_test():
         }
 
     except Exception as e:
-
         return {
             "status": "Connection Failed",
             "error": str(e)
