@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Kept unchanged as a reference copy of the old dashboard; not linted.
+    "src/app/page-backup.tsx",
   ]),
 ]);
 

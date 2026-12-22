@@ -1,325 +1,197 @@
-"use client";
-
-export default function SystemArchitecture() {
-  return (
-    <section className="mt-16">
-
-      {/* =================================================
-          SECTION HEADER
-      ================================================= */}
-
-      <div className="text-center">
-
-        <div className="text-[10px] font-black uppercase tracking-[0.25em] text-[#138a55]">
-          System Architecture
-        </div>
-
-        <h2 className="mt-2 font-serif text-3xl font-black text-[#18231c] md:text-4xl">
-          PoliVerse AI Architecture
-        </h2>
-
-        <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-[#78827c]">
-          A modular architecture connecting data collection, natural language
-          processing, deep learning, database storage, and visualization.
-        </p>
-
-      </div>
-
-
-      {/* =================================================
-          ARCHITECTURE DIAGRAM
-      ================================================= */}
-
-      <div className="mt-10 rounded-[24px] border border-black/[0.07] bg-white/95 p-6 shadow-[0_12px_35px_rgba(40,55,45,0.055)] md:p-8">
-
-        {/* SOURCE */}
-
-        <ArchitectureBox
-          icon="▶"
-          title="YouTube Data API v3"
-          description="Public political videos and comments"
-          badge="DATA SOURCE"
-        />
-
-
-        <ArchitectureArrow />
-
-
-        {/* COLLECTION */}
-
-        <ArchitectureBox
-          icon="↓"
-          title="Data Collection Layer"
-          description="Fetch video metadata and public comments"
-          badge="COLLECTION"
-        />
-
-
-        <ArchitectureArrow />
-
-
-        {/* PREPROCESSING */}
-
-        <ArchitectureBox
-          icon="✦"
-          title="Text Preprocessing"
-          description="Cleaning • Language Detection • Emoji Filtering"
-          badge="PREPROCESSING"
-        />
-
-
-        <ArchitectureArrow />
-
-
-        {/* AI LAYER */}
-
-        <div className="grid gap-4 md:grid-cols-2">
-
-          <ArchitectureBox
-            icon="◉"
-            title="RoBERTa Sentiment Model"
-            description="Positive • Neutral • Negative"
-            badge="DEEP LEARNING"
-            highlighted
-          />
-
-          <ArchitectureBox
-            icon="◆"
-            title="Target-Aware Stance"
-            description="Support • Oppose • Neutral • Uncertain"
-            badge="STANCE ANALYSIS"
-          />
-
-        </div>
-
-
-        <ArchitectureArrow />
-
-
-        {/* DATABASE */}
-
-        <ArchitectureBox
-          icon="▣"
-          title="PostgreSQL Database"
-          description="Videos • Comments • Sentiments • Stance Results"
-          badge="STORAGE"
-        />
-
-
-        <ArchitectureArrow />
-
-
-        {/* BACKEND */}
-
-        <ArchitectureBox
-          icon="⚙"
-          title="FastAPI Backend"
-          description="REST APIs • Business Logic • Analytical Services"
-          badge="BACKEND"
-        />
-
-
-        <ArchitectureArrow />
-
-
-        {/* FRONTEND */}
-
-        <ArchitectureBox
-          icon="▤"
-          title="Next.js Dashboard"
-          description="Interactive analytics • Charts • Political insights"
-          badge="PRESENTATION"
-          highlighted
-        />
-
-      </div>
-
-
-      {/* =================================================
-          TECHNOLOGY STACK
-      ================================================= */}
-
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-
-        <StackCard
-          title="Frontend"
-          value="Next.js + Tailwind CSS"
-          icon="▤"
-        />
-
-        <StackCard
-          title="Backend"
-          value="Python + FastAPI"
-          icon="⚙"
-        />
-
-        <StackCard
-          title="Database"
-          value="PostgreSQL + SQLAlchemy"
-          icon="▣"
-        />
-
-        <StackCard
-          title="AI / NLP"
-          value="Transformers + RoBERTa"
-          icon="◉"
-        />
-
-      </div>
-
-
-      {/* =================================================
-          ARCHITECTURE SUMMARY
-      ================================================= */}
-
-      <div className="mt-5 rounded-[20px] border border-emerald-500/10 bg-[#f1f8f3] p-5">
-
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-
-          <div>
-
-            <div className="text-[9px] font-black uppercase tracking-[0.2em] text-[#138a55]">
-              End-to-End Flow
-            </div>
-
-            <div className="mt-1 font-serif text-lg font-black text-[#18231c]">
-              Collect → Process → Analyze → Store → Visualize
-            </div>
-
-          </div>
-
-          <div className="rounded-full border border-[#cfe2d5] bg-white px-4 py-2 text-[9px] font-black uppercase tracking-[0.12em] text-[#456052]">
-            Modular Architecture
-          </div>
-
-        </div>
-
-      </div>
-
-    </section>
-  );
-}
-
+import { SectionHeading } from "./MethodologyFlow";
 
 /* =============================================================
-   ARCHITECTURE BOX
+   SYSTEM ARCHITECTURE — Dark Intelligence theme
+   -------------------------------------------------------------
+   Rendered inside the home page's expandable "How the analysis
+   works" panel. Same layers and technology stack as before.
 ============================================================= */
 
-function ArchitectureBox({
-  icon,
-  title,
-  description,
-  badge,
-  highlighted = false,
-}: {
+type Layer = {
   icon: string;
   title: string;
   description: string;
   badge: string;
   highlighted?: boolean;
-}) {
+};
+
+const BEFORE_AI: Layer[] = [
+  {
+    icon: "▶",
+    title: "YouTube Data API v3",
+    description: "Public political videos and comments",
+    badge: "Data source",
+  },
+  {
+    icon: "↓",
+    title: "Data Collection Layer",
+    description: "Fetch video metadata and public comments",
+    badge: "Collection",
+  },
+  {
+    icon: "✦",
+    title: "Text Preprocessing",
+    description: "Cleaning • Language Detection • Emoji Filtering",
+    badge: "Preprocessing",
+  },
+];
+
+const AI_LAYER: Layer[] = [
+  {
+    icon: "◉",
+    title: "RoBERTa Sentiment Model",
+    description: "Positive • Neutral • Negative",
+    badge: "Deep learning",
+    highlighted: true,
+  },
+  {
+    icon: "◆",
+    title: "Target-Aware Stance",
+    description: "Support • Oppose • Neutral • Uncertain",
+    badge: "Stance analysis",
+  },
+];
+
+const AFTER_AI: Layer[] = [
+  {
+    icon: "▣",
+    title: "PostgreSQL Database",
+    description: "Videos • Comments • Sentiments • Stance Results",
+    badge: "Storage",
+  },
+  {
+    icon: "⚙",
+    title: "FastAPI Backend",
+    description: "REST APIs • Business Logic • Analytical Services",
+    badge: "Backend",
+  },
+  {
+    icon: "▤",
+    title: "Next.js Dashboard",
+    description: "Interactive analytics • Charts • Political insights",
+    badge: "Presentation",
+    highlighted: true,
+  },
+];
+
+const STACK = [
+  { title: "Frontend", value: "Next.js + Tailwind CSS", icon: "▤" },
+  { title: "Backend", value: "Python + FastAPI", icon: "⚙" },
+  { title: "Database", value: "PostgreSQL + SQLAlchemy", icon: "▣" },
+  { title: "AI / NLP", value: "Transformers + RoBERTa", icon: "◉" },
+];
+
+export default function SystemArchitecture() {
+  return (
+    <section className="mt-10">
+      <SectionHeading
+        eyebrow="System Architecture"
+        title="PoliVerse AI Architecture"
+        description="A modular architecture connecting data collection, natural language processing, deep learning, database storage, and visualization."
+      />
+
+      <div className="mt-6 rounded-[22px] border border-[#263449] bg-[#0B1220]/60 p-4 sm:p-6">
+        {BEFORE_AI.map((layer) => (
+          <div key={layer.title}>
+            <LayerBox layer={layer} />
+            <Arrow />
+          </div>
+        ))}
+
+        <div className="grid gap-3 md:grid-cols-2">
+          {AI_LAYER.map((layer) => (
+            <LayerBox key={layer.title} layer={layer} />
+          ))}
+        </div>
+
+        {AFTER_AI.map((layer) => (
+          <div key={layer.title}>
+            <Arrow />
+            <LayerBox layer={layer} />
+          </div>
+        ))}
+      </div>
+
+      <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {STACK.map((item) => (
+          <div
+            key={item.title}
+            className="flex items-center gap-3 rounded-2xl border border-[#263449] bg-[#0B1220]/60 p-4 transition duration-300 hover:-translate-y-0.5 hover:border-[#334155]"
+          >
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#10B981]/10 text-sm text-[#34D399]"
+              aria-hidden="true"
+            >
+              {item.icon}
+            </span>
+            <div className="min-w-0">
+              <dt className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#64748B]">
+                {item.title}
+              </dt>
+              <dd className="mt-0.5 text-[13px] font-semibold text-[#F8FAFC]">
+                {item.value}
+              </dd>
+            </div>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.05] p-5 md:flex-row md:items-center md:justify-between">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#10B981]">
+            End-to-End Flow
+          </div>
+          <div className="mt-1 text-[15px] font-semibold text-[#F8FAFC]">
+            Collect → Process → Analyze → Store → Visualize
+          </div>
+        </div>
+
+        <span className="w-fit rounded-full border border-[#334155] bg-[#0B1220] px-3.5 py-1.5 text-[11px] font-medium text-[#CBD5E1]">
+          Modular Architecture
+        </span>
+      </div>
+    </section>
+  );
+}
+
+function LayerBox({ layer }: { layer: Layer }) {
   return (
     <div
-      className={`group rounded-[18px] border p-5 transition-all duration-300 hover:-translate-y-0.5 ${
-        highlighted
-          ? "border-emerald-500/20 bg-[#f4faf6] shadow-[0_8px_25px_rgba(19,138,85,0.06)]"
-          : "border-black/[0.08] bg-[#faf9f4] shadow-[0_8px_25px_rgba(40,55,45,0.035)]"
+      className={`group flex items-center gap-4 rounded-2xl border p-4 transition duration-300 hover:-translate-y-0.5 ${
+        layer.highlighted
+          ? "border-emerald-400/30 bg-emerald-400/[0.06] shadow-[0_0_30px_-16px_rgba(16,185,129,0.7)]"
+          : "border-[#263449] bg-[#111B2B]/80 hover:border-[#334155]"
       }`}
     >
+      <span
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#263449] bg-[#162235] text-sm text-[#34D399] transition-transform duration-300 group-hover:scale-105"
+        aria-hidden="true"
+      >
+        {layer.icon}
+      </span>
 
-      <div className="flex items-center gap-4">
-
-        {/* ICON */}
-
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#edf7f0] text-base font-black text-[#138a55] transition-transform duration-300 group-hover:scale-105">
-          {icon}
+      <div className="min-w-0 flex-1">
+        <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#64748B]">
+          {layer.badge}
         </div>
-
-
-        {/* CONTENT */}
-
-        <div className="min-w-0 flex-1">
-
-          <div className="text-[8px] font-black uppercase tracking-[0.18em] text-[#8a938d]">
-            {badge}
-          </div>
-
-          <div className="mt-1 text-sm font-black text-[#18231c] md:text-base">
-            {title}
-          </div>
-
-          <div className="mt-1 text-[10px] leading-4 text-[#78827c] md:text-xs">
-            {description}
-          </div>
-
+        <div className="mt-0.5 text-[14px] font-semibold text-[#F8FAFC] md:text-[15px]">
+          {layer.title}
         </div>
-
+        <div className="mt-0.5 text-[12px] leading-5 text-[#94A3B8]">
+          {layer.description}
+        </div>
       </div>
-
     </div>
   );
 }
 
-
-/* =============================================================
-   ARCHITECTURE ARROW
-============================================================= */
-
-function ArchitectureArrow() {
+function Arrow() {
   return (
-    <div className="flex h-10 items-center justify-center">
-
+    <div className="flex h-8 items-center justify-center" aria-hidden="true">
       <div className="flex flex-col items-center">
-
-        <div className="h-5 w-px bg-[#cbdcd1]" />
-
-        <div className="text-sm font-black text-[#138a55]">
-          ↓
-        </div>
-
+        <div className="h-3.5 w-px bg-[#334155]" />
+        <div className="text-[11px] leading-none text-[#10B981]">↓</div>
       </div>
-
-    </div>
-  );
-}
-
-
-/* =============================================================
-   TECHNOLOGY STACK CARD
-============================================================= */
-
-function StackCard({
-  title,
-  value,
-  icon,
-}: {
-  title: string;
-  value: string;
-  icon: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-black/[0.08] bg-white/90 p-4 shadow-[0_8px_22px_rgba(40,55,45,0.035)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-sm">
-
-      <div className="flex items-center gap-3">
-
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#edf7f0] text-sm font-black text-[#138a55]">
-          {icon}
-        </div>
-
-        <div className="min-w-0">
-
-          <div className="text-[8px] font-black uppercase tracking-[0.18em] text-[#8a938d]">
-            {title}
-          </div>
-
-          <div className="mt-1 text-xs font-black text-[#17211b]">
-            {value}
-          </div>
-
-        </div>
-
-      </div>
-
     </div>
   );
 }

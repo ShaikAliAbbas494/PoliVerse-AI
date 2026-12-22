@@ -1,0 +1,255 @@
+/* =============================================================
+   PARLIAMENT SCENE — scoped motion
+   -------------------------------------------------------------
+   Everything moves with CSS keyframes (plus SVG <animateMotion>
+   for the particles). There is no JavaScript animation loop:
+   JS only writes two CSS variables for pointer parallax and
+   pauses the scene while it is off screen.
+
+   All intro / looping animation lives inside
+   `prefers-reduced-motion: no-preference`, so the default (and
+   the reduced-motion / no-animation fallback) is the finished,
+   fully drawn, static illustration.
+============================================================= */
+
+.scene {
+  --px: 0;
+  --py: 0;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 800 / 430;
+  isolation: isolate;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translate3d(
+    calc(var(--px) * var(--depth, 0) * 1px),
+    calc(var(--py) * var(--depth, 0) * 0.6px),
+    0
+  );
+  transition:
+    transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.35s ease,
+    filter 0.35s ease;
+  will-change: transform;
+}
+
+.layerInner {
+  position: absolute;
+  inset: 0;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.bgMask {
+  mask-image: radial-gradient(ellipse 75% 80% at 50% 55%, #000 55%, transparent 100%);
+}
+
+/* ---------- hover / focus emphasis ---------- */
+
+.scene[data-active="parliament"] .assemblyLayer,
+.scene[data-active="assembly"] .parliamentLayer {
+  opacity: 0.55;
+}
+
+.scene[data-active="parliament"] .parliamentLayer,
+.scene[data-active="assembly"] .assemblyLayer {
+  filter: brightness(1.22) saturate(1.15);
+}
+
+/* ---------- hit areas & labels ---------- */
+
+.hit {
+  position: absolute;
+  pointer-events: auto;
+  border: 0;
+  border-radius: 28px;
+  background: transparent;
+  cursor: help;
+  outline: none;
+}
+
+.hit:focus-visible {
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.55);
+}
+
+.tip {
+  position: absolute;
+  z-index: 2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(var(--shift, -50%), calc(-100% + 6px), 0);
+  transition:
+    opacity 0.25s ease,
+    transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.tip[data-show="true"] {
+  opacity: 1;
+  transform: translate3d(var(--shift, -50%), -100%, 0);
+}
+
+/* ---------- mobile simplification ---------- */
+
+@media (max-width: 639px) {
+  .desktopOnly {
+    display: none;
+  }
+}
+
+/* =============================================================
+   MOTION (only when the user has not asked for reduced motion)
+============================================================= */
+
+@media (prefers-reduced-motion: no-preference) {
+  .rise {
+    animation: rise 1.6s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0s) both;
+  }
+
+  .draw {
+    stroke-dasharray: 1 1;
+    animation: draw var(--dur, 2.2s) cubic-bezier(0.65, 0, 0.35, 1) var(--d, 0s) both;
+  }
+
+  .column {
+    stroke-dasharray: 1 1;
+    animation:
+      draw 1.3s cubic-bezier(0.65, 0, 0.35, 1) var(--d, 0s) both,
+      columnWave 9s ease-in-out calc(var(--d, 0s) + 2.4s) infinite;
+  }
+
+  .fillIn {
+    animation: fillIn 1.4s ease-out var(--d, 0s) both;
+  }
+
+  .window {
+    animation:
+      windowOn 0.9s ease-out var(--d, 0s) both,
+      breathe var(--b, 7s) ease-in-out calc(var(--d, 0s) + 0.9s) infinite alternate;
+  }
+
+  .flow {
+    stroke-dasharray: 0.07 0.93;
+    animation: flow var(--dur, 6s) linear var(--d, 0s) infinite;
+  }
+
+  .sweep {
+    stroke-dasharray: 0.12 0.88;
+    animation:
+      flow var(--dur, 7s) linear var(--d, 3.4s) infinite,
+      fillIn 0.6s ease-out var(--d, 3.4s) both;
+  }
+
+  .fadeLate {
+    animation: fillIn 1.2s ease-out var(--d, 2.8s) both;
+  }
+
+  .pulse {
+    animation: pulse 3.2s ease-in-out var(--d, 0s) infinite;
+  }
+
+  .scene[data-paused="true"] *,
+  .scene[data-paused="true"] *::before,
+  .scene[data-paused="true"] *::after {
+    animation-play-state: paused !important;
+  }
+}
+
+/* The moving streams and particles carry no information, so with
+   reduced motion they are removed rather than frozen mid-path. */
+@media (prefers-reduced-motion: reduce) {
+  .flow,
+  .sweep,
+  .particles {
+    display: none;
+  }
+
+  .layer {
+    transition: opacity 0.2s ease;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fillIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes windowOn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+
+@keyframes breathe {
+  from {
+    opacity: 0.95;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+
+@keyframes columnWave {
+  0%,
+  38%,
+  100% {
+    stroke: #8ea2c0;
+  }
+  46% {
+    stroke: #a7f3d0;
+  }
+}
+
+@keyframes flow {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}

@@ -8,7 +8,18 @@ type ReportButtonProps = {
   videoTitle: string;
   channelName: string;
   videoUrl: string;
+
+  /**
+   * Comments that mention the target. Every sentiment and stance
+   * percentage in the report is a share of this number.
+   */
   totalComments: number;
+
+  /** All comments analyzed in the report's scope (optional). */
+  commentsAnalyzed?: number;
+
+  /** e.g. "This video" (optional). */
+  scopeLabel?: string;
 
   positive: number;
   neutral: number;
@@ -83,6 +94,77 @@ async function loadTeluguFont(): Promise<void> {
 
 function containsUnicode(text: string): boolean {
   return /[^\u0000-\u007F]/.test(text);
+}
+
+async function loadTargetImage(
+  target: string
+): Promise<string | null> {
+  const normalizedTarget = target
+    .trim()
+    .toLowerCase();
+
+  const imageMap: Record<string, string> = {
+    "revanth reddy": "/images/targets/revanth-reddy.jpg",
+    "kcr": "/images/targets/kcr.jpg",
+    "bjp": "/images/targets/bjp.jpg",
+    "congress": "/images/targets/congress.jpg",
+    "brs": "/images/targets/brs.jpg",
+  };
+
+  const imagePath = imageMap[normalizedTarget];
+
+  if (!imagePath) {
+    return null;
+  }
+
+  return new Promise((resolve) => {
+    const image = new Image();
+
+    image.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+
+        const context = canvas.getContext("2d");
+
+        if (!context) {
+          resolve(null);
+          return;
+        }
+
+        context.drawImage(
+          image,
+          0,
+          0,
+          image.naturalWidth,
+          image.naturalHeight
+        );
+
+        resolve(
+          canvas.toDataURL("image/jpeg", 0.92)
+        );
+      } catch (error) {
+        console.error(
+          "Failed to convert target image:",
+          error
+        );
+
+        resolve(null);
+      }
+    };
+
+    image.onerror = () => {
+      console.error(
+        `Target image could not be loaded: ${imagePath}`
+      );
+
+      resolve(null);
+    };
+
+    image.src = imagePath;
+  });
 }
 
 /* ============================================================
@@ -204,6 +286,8 @@ export default function ReportButton({
   channelName,
   videoUrl,
   totalComments,
+  commentsAnalyzed,
+  scopeLabel,
 
   positive,
   neutral,
@@ -258,6 +342,11 @@ export default function ReportButton({
       /* ======================================================
          HELPERS
       ====================================================== */
+
+      const countsLine =
+        commentsAnalyzed !== undefined
+          ? `Comments analyzed: ${commentsAnalyzed} · Mentioning target: ${totalComments}`
+          : `Comments mentioning target: ${totalComments}`;
 
       const percentage = (value: number) => {
         if (!totalComments) {
@@ -438,6 +527,8 @@ export default function ReportButton({
          TARGET CARD
       ====================================================== */
 
+      const targetImage = await loadTargetImage(target);
+
       doc.setFillColor(lightGreen);
 
       doc.roundedRect(
@@ -451,7 +542,6 @@ export default function ReportButton({
       );
 
       doc.setFontSize(8);
-
       doc.setTextColor(muted);
 
       doc.text(
@@ -460,69 +550,127 @@ export default function ReportButton({
         y + 10
       );
 
-      /*
-       * Target normally contains English.
-       * If Telugu is ever selected, render it using the
-       * browser's Unicode engine.
-       */
-
-      if (containsUnicode(target)) {
-        const targetImage =
-          await createUnicodeTextImage(
-            target,
-            13,
-            130,
-            700
-          );
-
-        const targetWidth =
-          Math.min(
-            targetImage.width * 0.26,
-            95
-          );
-
-        const targetHeight =
-          targetImage.height * 0.26;
-
+      if (targetImage) {
         doc.addImage(
-          targetImage.dataUrl,
-          "PNG",
+          targetImage,
+          "JPEG",
           25,
           y + 13,
-          targetWidth,
-          targetHeight
+          24,
+          22
         );
-      } else {
+
+        if (containsUnicode(target)) {
+          const targetTextImage =
+            await createUnicodeTextImage(
+              target,
+              13,
+              110,
+              700
+            );
+
+          const targetWidth = Math.min(
+            targetTextImage.width * 0.26,
+            90
+          );
+
+          const targetHeight =
+            targetTextImage.height * 0.26;
+
+          doc.addImage(
+            targetTextImage.dataUrl,
+            "PNG",
+            55,
+            y + 13,
+            targetWidth,
+            targetHeight
+          );
+        } else {
+          doc.setFont(
+            "helvetica",
+            "bold"
+          );
+
+          doc.setFontSize(13);
+          doc.setTextColor(dark);
+
+          doc.text(
+            target || "Not specified",
+            55,
+            y + 20
+          );
+        }
+
         doc.setFont(
           "helvetica",
-          "bold"
+          "normal"
         );
 
-        doc.setFontSize(13);
-
-        doc.setTextColor(dark);
+        doc.setFontSize(8);
+        doc.setTextColor(muted);
 
         doc.text(
-          target || "Not specified",
+          countsLine,
+          55,
+          y + 30
+        );
+      } else {
+        if (containsUnicode(target)) {
+          const targetTextImage =
+            await createUnicodeTextImage(
+              target,
+              13,
+              130,
+              700
+            );
+
+          const targetWidth =
+            Math.min(
+              targetTextImage.width * 0.26,
+              95
+            );
+
+          const targetHeight =
+            targetTextImage.height * 0.26;
+
+          doc.addImage(
+            targetTextImage.dataUrl,
+            "PNG",
+            25,
+            y + 13,
+            targetWidth,
+            targetHeight
+          );
+        } else {
+          doc.setFont(
+            "helvetica",
+            "bold"
+          );
+
+          doc.setFontSize(13);
+          doc.setTextColor(dark);
+
+          doc.text(
+            target || "Not specified",
+            25,
+            y + 20
+          );
+        }
+
+        doc.setFont(
+          "helvetica",
+          "normal"
+        );
+
+        doc.setFontSize(8);
+        doc.setTextColor(muted);
+
+        doc.text(
+          countsLine,
           25,
-          y + 20
+          y + 30
         );
       }
-
-      doc.setFont(
-        "helvetica",
-        "normal"
-      );
-
-      doc.setFontSize(8);
-
-      doc.setTextColor(muted);
-
-      doc.text(
-        `Total comments analyzed: ${totalComments}`,
-        25,
-        y + 30
-      );
 
       y += 52;
 
@@ -832,7 +980,7 @@ export default function ReportButton({
           doc.setTextColor(muted);
 
           doc.text(
-            `${item.percent}% of comments`,
+            `${item.percent}% of mentioning comments`,
             x + 6,
             y + 27
           );
@@ -1131,8 +1279,13 @@ y = addSectionTitle(
           : "No Political Stance";
 
       const summaryText =
-        `The analysis examined ${totalComments} public YouTube comments ` +
-        `for the selected target "${target}". The dominant overall sentiment ` +
+        (commentsAnalyzed !== undefined
+          ? `The analysis examined ${commentsAnalyzed} public YouTube comments` +
+            `${scopeLabel ? ` (${scopeLabel.toLowerCase()})` : ""}, of which ` +
+            `${totalComments} mention the selected target "${target}". `
+          : `The analysis examined ${totalComments} public YouTube comments ` +
+            `that mention the selected target "${target}". `) +
+        `Among them, the dominant overall sentiment ` +
         `was ${dominantSentiment}, while the most frequent target-aware stance ` +
         `classification was ${dominantStance}. These results represent ` +
         `automated analytical classifications of the collected public comments.`;
@@ -1276,15 +1429,17 @@ y = addSectionTitle(
       disabled={
         disabled || generating
       }
-      className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-[10px] font-black uppercase tracking-[0.12em] transition-all duration-300 ${
+      className={`inline-flex h-11 items-center gap-2.5 rounded-xl px-5 text-[13px] font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-400/25 ${
         disabled || generating
-          ? "cursor-not-allowed border border-black/10 bg-gray-100 text-gray-400"
-          : "border border-[#138a55] bg-[#138a55] text-white shadow-[0_8px_20px_rgba(19,138,85,0.18)] hover:-translate-y-0.5 hover:bg-[#0f7447] hover:shadow-[0_12px_25px_rgba(19,138,85,0.25)]"
+          ? "cursor-not-allowed border border-[#263449] bg-[#111B2B] text-[#475569]"
+          : "border border-emerald-400/40 bg-[#10B981]/10 text-[#34D399] shadow-[0_0_24px_-10px_rgba(16,185,129,0.8)] hover:-translate-y-0.5 hover:bg-[#10B981]/20 hover:text-[#6EE7B7] active:translate-y-0 active:scale-[0.98]"
       }`}
     >
-      <span className="text-sm">
-        {generating ? "…" : "↓"}
-      </span>
+      {generating ? (
+        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current/30 border-t-current motion-reduce:animate-none" />
+      ) : (
+        <span aria-hidden="true">↓</span>
+      )}
 
       {generating
         ? "Generating PDF..."

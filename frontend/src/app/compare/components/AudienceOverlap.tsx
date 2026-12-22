@@ -1,9 +1,14 @@
+"use client";
+
 import {
   formatNumber,
   percent,
   type ComparisonResponse,
 } from "../../../api/compare";
 import { SIDE_COLORS } from "../../../lib/targets";
+import motion from "../motion.module.css";
+import { AnimatedNumber } from "./motion";
+import { Badge, EmptyBlock, Panel, delay } from "./ui";
 
 /* =============================================================
    AUDIENCE OVERLAP
@@ -12,7 +17,7 @@ import { SIDE_COLORS } from "../../../lib/targets";
    are not a reliable identity, so the backend does not try.
 ============================================================= */
 
-const BOTH_COLOR = "#8a938d";
+const BOTH_COLOR = "#94A3B8";
 
 export default function AudienceOverlap({
   overlap,
@@ -30,54 +35,50 @@ export default function AudienceOverlap({
     {
       key: "only_a",
       label: `Only ${nameA}`,
+      short: "Only A",
       value: overlap.only_target_a,
       color: SIDE_COLORS.target_a,
     },
     {
       key: "both",
-      label: "Both",
+      label: "Both targets",
+      short: "Both",
       value: overlap.both,
       color: BOTH_COLOR,
     },
     {
       key: "only_b",
       label: `Only ${nameB}`,
+      short: "Only B",
       value: overlap.only_target_b,
       color: SIDE_COLORS.target_b,
     },
   ];
 
   return (
-    <section className="rounded-[20px] border border-black/[0.07] bg-white/95 p-6 shadow-[0_10px_30px_rgba(40,55,45,0.055)]">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="text-[9px] font-black uppercase tracking-[0.2em] text-[#7a847d]">
-            Co-mentions
-          </div>
-
-          <h3 className="mt-1 font-serif text-2xl font-black text-[#18231c]">
-            Audience Overlap
-          </h3>
-        </div>
-
-        <div className="shrink-0 rounded-lg border border-black/10 bg-[#faf9f4] px-3 py-1.5 text-[9px] font-black uppercase tracking-widest text-[#536058]">
-          Unit: {overlap.unit}
-        </div>
-      </div>
-
-      <p className="mt-2 text-xs leading-5 text-[#5f6a63]">
-        How many comments mention one target, the other, or
-        both. Counted per comment, <strong className="font-black text-[#17211b]">not per unique commenter</strong>.
+    <Panel
+      revealDelay={360}
+      eyebrow="Co-mentions"
+      title="Audience Overlap"
+      badge={<Badge tone="slate">Unit: {overlap.unit}</Badge>}
+    >
+      <p className="text-[13px] leading-6 text-[#94A3B8]">
+        How many comments mention one target, the other, or both.{" "}
+        <span className="font-semibold text-[#F8FAFC]">
+          These are comment counts, not unique people
+        </span>{" "}
+        — one person can write many comments.
       </p>
 
       {total === 0 ? (
-        <div className="mt-5 rounded-2xl border border-dashed border-black/10 bg-[#faf9f4] p-6 text-center text-sm text-[#5f6a63]">
-          No comments mention either target.
+        <div className="mt-5">
+          <EmptyBlock>No comments mention either target.</EmptyBlock>
         </div>
       ) : (
         <>
+          {/* proportional strip */}
           <div
-            className="mt-5 flex h-4 w-full gap-[2px] overflow-hidden rounded-full bg-[#e9ebe7]"
+            className="mt-6 flex h-5 w-full gap-[2px] overflow-hidden rounded-full bg-[#1E293B]"
             role="img"
             aria-label={segments
               .map((segment) => `${segment.label}: ${segment.value} comments`)
@@ -85,55 +86,69 @@ export default function AudienceOverlap({
           >
             {segments
               .filter((segment) => segment.value > 0)
-              .map((segment) => (
+              .map((segment, index) => (
                 <div
                   key={segment.key}
-                  className="h-full first:rounded-l-full last:rounded-r-full"
+                  className={`${motion.growX} h-full first:rounded-l-full last:rounded-r-full`}
                   style={{
+                    ...delay(200 + index * 120),
                     width: `${(segment.value / total) * 100}%`,
                     backgroundColor: segment.color,
+                    boxShadow: `0 0 18px -4px ${segment.color}`,
                   }}
                   title={`${segment.label}: ${formatNumber(segment.value)}`}
                 />
               ))}
           </div>
 
-          <ul className="mt-5 space-y-3">
+          <div className="mt-2 flex justify-between text-[10px] uppercase tracking-[0.14em] text-[#64748B]">
+            <span>{nameA}</span>
+            <span>{nameB}</span>
+          </div>
+
+          {/* tiles */}
+          <div className="mt-5 grid grid-cols-3 gap-2.5">
             {segments.map((segment) => (
-              <li
+              <div
                 key={segment.key}
-                className="flex items-center justify-between text-xs"
+                className="rounded-2xl border border-[#263449] bg-[#0B1220]/70 p-3.5 transition duration-300 hover:-translate-y-0.5 hover:border-[#334155]"
               >
-                <span className="flex items-center gap-2 font-semibold text-[#536058]">
+                <div className="flex items-center gap-1.5">
                   <span
-                    className="h-3 w-3 rounded-[4px]"
+                    className="h-2 w-2 rounded-full"
                     style={{ backgroundColor: segment.color }}
                     aria-hidden="true"
                   />
-                  {segment.label}
-                </span>
-
-                <span className="font-black text-[#17211b]">
-                  {formatNumber(segment.value)}
-                  <span className="ml-1 font-normal text-[#8a938d]">
-                    ({percent(segment.value, total)}%)
+                  <span className="truncate text-[11px] font-medium text-[#94A3B8]">
+                    <span className="sm:hidden">{segment.short}</span>
+                    <span className="hidden sm:inline">{segment.label}</span>
                   </span>
-                </span>
-              </li>
+                </div>
+
+                <div className="mt-2 text-xl font-semibold tabular-nums text-[#F8FAFC] sm:text-2xl">
+                  <AnimatedNumber
+                    value={segment.value}
+                    format={(value) => formatNumber(Math.round(value))}
+                  />
+                </div>
+
+                <div className="text-[11px] tabular-nums text-[#64748B]">
+                  {percent(segment.value, total)}% of comments
+                </div>
+              </div>
             ))}
-          </ul>
+          </div>
 
-          <div className="mt-5 rounded-2xl border border-black/[0.07] bg-[#faf9f4] p-4">
-            <div className="text-[9px] font-black uppercase tracking-[0.18em] text-[#8b938e]">
+          <div className="mt-4 flex items-center justify-between rounded-2xl border border-[#263449] bg-[#0B1220]/60 px-4 py-3">
+            <span className="text-[12px] text-[#94A3B8]">
               Comments mentioning either target
-            </div>
-
-            <div className="mt-1 text-lg font-black text-[#17211b]">
+            </span>
+            <span className="text-lg font-semibold tabular-nums text-[#F8FAFC]">
               {formatNumber(total)}
-            </div>
+            </span>
           </div>
         </>
       )}
-    </section>
+    </Panel>
   );
 }

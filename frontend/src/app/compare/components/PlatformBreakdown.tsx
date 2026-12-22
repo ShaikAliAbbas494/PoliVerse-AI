@@ -3,19 +3,27 @@ import {
   type ComparisonResponse,
 } from "../../../api/compare";
 import { SIDE_COLORS } from "../../../lib/targets";
+import { Badge, Panel } from "./ui";
 
 /* =============================================================
    PLATFORM BREAKDOWN
    -------------------------------------------------------------
-   Only YouTube is integrated. Reddit and News come from the
-   backend's "not_integrated" list and are shown as such; they
-   are never presented as live data sources.
+   Integration status comes straight from the API
+   (comparison_metadata.sources). Only YouTube is integrated;
+   Reddit and News are shown as "Not integrated" with no
+   numbers — they are never presented as live data sources.
 ============================================================= */
 
 const SOURCE_LABELS: Record<string, string> = {
   youtube: "YouTube",
   reddit: "Reddit",
   news: "News",
+};
+
+const SOURCE_ICONS: Record<string, string> = {
+  youtube: "▶",
+  reddit: "◉",
+  news: "▤",
 };
 
 export default function PlatformBreakdown({
@@ -25,108 +33,167 @@ export default function PlatformBreakdown({
   youtube: ComparisonResponse["platform_breakdown"]["youtube"];
   sources: ComparisonResponse["comparison_metadata"]["sources"];
 }) {
-  const sides = [
-    { key: "target_a" as const, data: youtube.target_a },
-    { key: "target_b" as const, data: youtube.target_b },
-  ];
+  const youtubeIntegrated = sources.available.includes("youtube");
 
   return (
-    <section className="rounded-[20px] border border-black/[0.07] bg-white/95 p-6 shadow-[0_10px_30px_rgba(40,55,45,0.055)]">
-      <div className="text-[9px] font-black uppercase tracking-[0.2em] text-[#7a847d]">
-        Data sources
-      </div>
-
-      <h3 className="mt-1 font-serif text-2xl font-black text-[#18231c]">
-        Platform Breakdown
-      </h3>
-
-      {sources.available.includes("youtube") && (
-        <div className="mt-5 rounded-2xl border border-black/[0.07] bg-[#faf9f4] p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-black text-[#17211b]">
-              YouTube
-            </span>
-
-            <span className="rounded-full bg-emerald-50 px-3 py-1 text-[9px] font-black uppercase tracking-widest text-emerald-700">
-              Integrated
-            </span>
+    <Panel
+      revealDelay={420}
+      eyebrow="Data sources"
+      title="Platform Breakdown"
+    >
+      {/* Phones: stacked cards */}
+      <ul className="space-y-2.5 sm:hidden">
+        <li className="rounded-2xl border border-[#263449] bg-[#0B1220]/60 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <PlatformName source="youtube" />
+            {youtubeIntegrated ? (
+              <Badge tone="emerald" dot>Integrated</Badge>
+            ) : (
+              <Badge tone="slate">Not integrated</Badge>
+            )}
           </div>
 
-          <table className="mt-3 w-full text-left text-xs">
-            <thead>
-              <tr className="text-[9px] uppercase tracking-[0.14em] text-[#8a938d]">
-                <th scope="col" className="pb-1.5 font-black">
-                  Target
-                </th>
-                <th scope="col" className="pb-1.5 text-right font-black">
-                  Comments
-                </th>
-                <th scope="col" className="pb-1.5 text-right font-black">
-                  Videos
-                </th>
-              </tr>
-            </thead>
+          <dl className="mt-3 grid grid-cols-3 gap-2 text-right tabular-nums">
+            {[
+              { label: youtube.target_a.target, color: SIDE_COLORS.target_a, comments: youtube.target_a.relevant_comments, videos: youtube.target_a.videos_with_mentions },
+              { label: youtube.target_b.target, color: SIDE_COLORS.target_b, comments: youtube.target_b.relevant_comments, videos: youtube.target_b.videos_with_mentions },
+              { label: "Both", color: "#94A3B8", comments: youtube.comments_mentioning_both, videos: youtube.videos_with_both },
+            ].map((item) => (
+              <div key={item.label} className="rounded-xl border border-[#1C2738] bg-[#0B1220] px-2.5 py-2 text-left">
+                <dt className="flex items-center gap-1.5 truncate text-[10px] uppercase tracking-[0.1em] text-[#64748B]">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
+                  <span className="truncate">{item.label}</span>
+                </dt>
+                <dd className="mt-1 text-[13px]">
+                  <Cell comments={item.comments} videos={item.videos} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </li>
 
-            <tbody className="text-[#536058]">
-              {sides.map(({ key, data }) => (
-                <tr key={key} className="border-t border-black/[0.05]">
-                  <th scope="row" className="py-1.5 font-semibold">
-                    <span className="flex items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: SIDE_COLORS[key] }}
-                        aria-hidden="true"
-                      />
-                      {data.target}
-                    </span>
-                  </th>
-                  <td className="py-1.5 text-right font-black text-[#17211b]">
-                    {formatNumber(data.relevant_comments)}
-                  </td>
-                  <td className="py-1.5 text-right font-black text-[#17211b]">
-                    {formatNumber(data.videos_with_mentions)}
-                  </td>
-                </tr>
-              ))}
-
-              <tr className="border-t border-black/[0.05]">
-                <th scope="row" className="py-1.5 font-semibold">
-                  Both targets
-                </th>
-                <td className="py-1.5 text-right font-black text-[#17211b]">
-                  {formatNumber(youtube.comments_mentioning_both)}
-                </td>
-                <td className="py-1.5 text-right font-black text-[#17211b]">
-                  {formatNumber(youtube.videos_with_both)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {sources.not_integrated.map((source) => (
-          <div
+          <li
             key={source}
-            className="rounded-2xl border border-dashed border-black/15 bg-white p-4 opacity-80"
+            className="flex items-center justify-between gap-2 rounded-2xl border border-[#263449] bg-[#0B1220]/40 p-4"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-black text-[#7a847d]">
-                {SOURCE_LABELS[source] ?? source}
-              </span>
-
-              <span className="rounded-full bg-[#eeeeea] px-3 py-1 text-[9px] font-black uppercase tracking-widest text-[#68736d]">
-                Not integrated
-              </span>
-            </div>
-
-            <p className="mt-2 text-[10px] leading-4 text-[#8a938d]">
-              No data is collected from this source yet.
-            </p>
-          </div>
+            <span className="opacity-60">
+              <PlatformName source={source} />
+            </span>
+            <Badge tone="slate">Not integrated</Badge>
+          </li>
         ))}
+      </ul>
+
+      {/* Tablet and up: table */}
+      <div className="hidden overflow-x-auto rounded-2xl border border-[#263449] bg-[#0B1220]/60 sm:block">
+        <table className="w-full min-w-[440px] text-left text-[13px]">
+          <thead>
+            <tr className="border-b border-[#263449] text-[10px] uppercase tracking-[0.16em] text-[#64748B]">
+              <th scope="col" className="px-4 py-3 font-semibold">Platform</th>
+              <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+              <th scope="col" className="px-4 py-3 text-right font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: SIDE_COLORS.target_a }} />
+                  {youtube.target_a.target}
+                </span>
+              </th>
+              <th scope="col" className="px-4 py-3 text-right font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: SIDE_COLORS.target_b }} />
+                  {youtube.target_b.target}
+                </span>
+              </th>
+              <th scope="col" className="px-4 py-3 text-right font-semibold">Both</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            <tr className="border-b border-[#1C2738] transition-colors hover:bg-white/[0.02]">
+              <th scope="row" className="px-4 py-3.5">
+                <PlatformName source="youtube" />
+              </th>
+              <td className="px-4 py-3.5">
+                {youtubeIntegrated ? (
+                  <Badge tone="emerald" dot>Integrated</Badge>
+                ) : (
+                  <Badge tone="slate">Not integrated</Badge>
+                )}
+              </td>
+              <td className="px-4 py-3.5 text-right tabular-nums">
+                <Cell
+                  comments={youtube.target_a.relevant_comments}
+                  videos={youtube.target_a.videos_with_mentions}
+                />
+              </td>
+              <td className="px-4 py-3.5 text-right tabular-nums">
+                <Cell
+                  comments={youtube.target_b.relevant_comments}
+                  videos={youtube.target_b.videos_with_mentions}
+                />
+              </td>
+              <td className="px-4 py-3.5 text-right tabular-nums">
+                <Cell
+                  comments={youtube.comments_mentioning_both}
+                  videos={youtube.videos_with_both}
+                />
+              </td>
+            </tr>
+
+            {sources.not_integrated.map((source) => (
+              <tr
+                key={source}
+                className="border-b border-[#1C2738] last:border-b-0"
+              >
+                <th scope="row" className="px-4 py-3.5 opacity-60">
+                  <PlatformName source={source} />
+                </th>
+                <td className="px-4 py-3.5">
+                  <Badge tone="slate">Not integrated</Badge>
+                </td>
+                <td
+                  colSpan={3}
+                  className="px-4 py-3.5 text-right text-[12px] text-[#64748B]"
+                >
+                  No data collected from this source
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-    </section>
+
+      <p className="mt-3 text-[11px] leading-4 text-[#64748B]">
+        Each cell: comments that mention the target, and the
+        number of videos they came from.
+      </p>
+    </Panel>
+  );
+}
+
+function PlatformName({ source }: { source: string }) {
+  return (
+    <span className="flex items-center gap-2.5 font-medium text-[#F8FAFC]">
+      <span
+        className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#263449] bg-[#162235] text-[10px] text-[#94A3B8]"
+        aria-hidden="true"
+      >
+        {SOURCE_ICONS[source] ?? "•"}
+      </span>
+      {SOURCE_LABELS[source] ?? source}
+    </span>
+  );
+}
+
+function Cell({ comments, videos }: { comments: number; videos: number }) {
+  return (
+    <>
+      <span className="block font-semibold text-[#F8FAFC]">
+        {formatNumber(comments)}
+      </span>
+      <span className="block text-[11px] text-[#64748B]">
+        {formatNumber(videos)} video{videos === 1 ? "" : "s"}
+      </span>
+    </>
   );
 }

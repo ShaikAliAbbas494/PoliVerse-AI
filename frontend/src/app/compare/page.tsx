@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
 
 import CompareDashboard, {
   CompareSkeleton,
 } from "./CompareDashboard";
+import CompareHero from "./components/CompareHero";
+import CompareNav from "./components/CompareNav";
+import motion from "./motion.module.css";
 
 export const metadata: Metadata = {
   title: "Leader vs Leader Comparison · PoliVerse AI",
@@ -13,7 +15,7 @@ export const metadata: Metadata = {
 };
 
 /* =============================================================
-   /compare
+   /compare — DARK INTELLIGENCE EXPERIENCE
    -------------------------------------------------------------
    Server page shell. The dashboard reads its settings from the
    URL with useSearchParams(), so it is wrapped in <Suspense>:
@@ -24,59 +26,47 @@ export const metadata: Metadata = {
 
 export default function ComparePage() {
   return (
-    <main className="min-h-screen bg-[#f5f1e8] text-[#17211b]">
-      <header className="sticky top-0 z-50 border-b border-black/[0.07] bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex h-[72px] max-w-[1380px] items-center justify-between px-5 md:px-8">
-          <Link
-            href="/"
-            className="group flex items-center gap-3"
-          >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-black/10 bg-white shadow-sm transition-transform duration-300 group-hover:scale-105">
-              <div className="relative flex h-6 w-6 items-center justify-center rounded-full border-[3px] border-[#138a55]">
-                <div className="h-2.5 w-2.5 rounded-full border-2 border-orange-500" />
-              </div>
-            </div>
+    <main className="relative isolate min-h-screen overflow-x-clip bg-[#080D18] font-sans text-[#F8FAFC] antialiased [color-scheme:dark] selection:bg-emerald-500/30">
+      {/* Background: soft radial glows + faint grid */}
+      <div
+        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        aria-hidden="true"
+      >
+        <div
+          className={`${motion.glowA} -left-40 -top-40 h-[560px] w-[560px] bg-[#10B981]/[0.12]`}
+        />
+        <div
+          className={`${motion.glowB} -right-48 top-24 h-[620px] w-[620px] bg-[#3B82F6]/[0.12]`}
+        />
+        <div
+          className={`${motion.glowA} left-1/3 top-[1100px] h-[520px] w-[520px] bg-[#F97316]/[0.05]`}
+        />
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(148,163,184,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,0.035)_1px,transparent_1px)] bg-[size:64px_64px] [mask-image:radial-gradient(ellipse_at_top,black_20%,transparent_70%)]" />
+        <div className="absolute inset-x-0 bottom-0 h-[40vh] bg-gradient-to-t from-[#080D18] to-transparent" />
+      </div>
 
-            <div>
-              <div className="text-[17px] font-black tracking-[0.12em] text-[#17211b]">
-                POLIVERSE{" "}
-                <span className="text-[#138a55]">AI</span>
-              </div>
+      <CompareNav />
 
-              <div className="mt-0.5 text-[7px] font-black uppercase tracking-[0.22em] text-[#89918b]">
-                Political Intelligence Platform
-              </div>
-            </div>
-          </Link>
-
-          <Link
-            href="/"
-            className="rounded-full px-4 py-2.5 text-[11px] font-black text-[#536058] transition-all duration-300 hover:bg-[#edf7f0] hover:text-[#138a55]"
-          >
-            ← Back to dashboard
-          </Link>
-        </div>
-      </header>
-
-      <section className="mx-auto max-w-[1180px] px-5 pb-20 pt-10 md:px-8">
-        <div className="text-[10px] font-black uppercase tracking-[0.22em] text-[#138a55]">
-          Leader vs Leader
-        </div>
-
-        <h1 className="mt-1 font-serif text-3xl font-black text-[#18231c] md:text-4xl">
-          Comparison Dashboard
-        </h1>
-
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-[#5f6a63]">
-          Compares two leaders or parties across every stored
-          YouTube comment. Stance is measured separately for
-          each target; sentiment describes the whole comment.
-        </p>
+      <div className="mx-auto max-w-[1360px] px-5 pb-24 md:px-8">
+        <CompareHero />
 
         <Suspense fallback={<CompareSkeleton />}>
           <CompareDashboard />
         </Suspense>
-      </section>
+
+        <footer className="mt-16 flex flex-col justify-between gap-3 border-t border-[#263449] pt-6 text-[11px] text-[#64748B] md:flex-row">
+          <div>
+            <span className="font-semibold tracking-[0.16em] text-[#94A3B8]">
+              POLIVERSE <span className="text-[#10B981]">AI</span>
+            </span>
+            <span className="ml-3">
+              Deep learning based political sentiment analysis
+            </span>
+          </div>
+
+          <div>Academic research prototype · 2026</div>
+        </footer>
+      </div>
     </main>
   );
 }

@@ -70,16 +70,21 @@ export function findTarget(
 }
 
 /* =============================================================
-   SERIES COLOURS
+   SERIES COLOURS (dark intelligence theme)
    -------------------------------------------------------------
    Identity colours for "target A" and "target B" in every
-   comparison chart. Validated as a categorical pair (blue /
-   orange: CVD-safe, normal-vision ΔE 35). Orange sits below
-   3:1 contrast on white, so every chart that uses it also shows
-   its values as text (labels or a table).
+   comparison view. Validated as a pair on the dark card surface
+   #111B2B: colour-blind safe (CVD ΔE 30), normal-vision ΔE 37,
+   both above 3:1 contrast. Values are always also given as text.
 ============================================================= */
 
 export const SIDE_COLORS = {
-  target_a: "#257de0",
-  target_b: "#f47230",
+  target_a: "#3B82F6",
+  target_b: "#F97316",
+} as const;
+
+/** Soft versions for glows, fills and tinted surfaces. */
+export const SIDE_GLOWS = {
+  target_a: "rgba(59, 130, 246, 0.35)",
+  target_b: "rgba(249, 115, 22, 0.35)",
 } as const;

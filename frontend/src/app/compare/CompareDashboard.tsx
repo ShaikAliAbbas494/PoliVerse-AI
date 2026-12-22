@@ -31,6 +31,8 @@ import ComparisonTimeline from "./components/ComparisonTimeline";
 import AudienceOverlap from "./components/AudienceOverlap";
 import PlatformBreakdown from "./components/PlatformBreakdown";
 import MethodNotes from "./components/MethodNotes";
+import { delay } from "./components/ui";
+import motion from "./motion.module.css";
 
 /* =============================================================
    URL <-> SETTINGS
@@ -139,8 +141,8 @@ export default function CompareDashboard() {
 
   // Holds the outcome of ONE request, tagged with the query it
   // answered. Only a result whose key matches the current URL is
-  // ever shown, so an older, slower response can never replace a
-  // newer selection.
+  // treated as current, so an older, slower response can never
+  // replace a newer selection.
   const [result, setResult] =
     useState<RequestResult | null>(null);
 
@@ -188,6 +190,15 @@ export default function CompareDashboard() {
     result && result.key === requestKey ? result : null;
   const loading = requestKey !== null && current === null;
 
+  // While a NEW request is in flight, the previous successful
+  // comparison stays on screen — dimmed, non-interactive and
+  // labelled as "updating" — so numbers and charts can move
+  // smoothly to the new values instead of flashing. It is never
+  // presented as the answer to the new selection.
+  const previous = loading && result?.data ? result.data : null;
+  const shown = current?.data ?? previous;
+  const updating = !current?.data && previous !== null;
+
   const applySettings = (next: CompareSettings) => {
     router.push(`${pathname}?${toQueryString(next)}`, {
       scroll: false,
@@ -195,7 +206,7 @@ export default function CompareDashboard() {
   };
 
   return (
-    <div className="mt-6 space-y-5">
+    <div className="space-y-6">
       {/* Remounts with fresh fields whenever the URL changes
           (e.g. browser back / forward). */}
       <CompareControls
@@ -206,22 +217,48 @@ export default function CompareDashboard() {
         validate={validateSettings}
       />
 
+      <div aria-live="polite" className="sr-only">
+        {loading ? "Loading comparison…" : ""}
+      </div>
+
       {validationError ? (
         <Notice
           tone="warning"
           title="Check the comparison settings"
           message={validationError}
         />
-      ) : loading ? (
-        <CompareSkeleton />
       ) : current?.error ? (
         <Notice
           tone="error"
           title="The comparison could not be loaded"
           message={current.error}
         />
-      ) : current?.data ? (
-        <ComparisonView data={current.data} />
+      ) : shown ? (
+        // One tree position for both the current and the dimmed
+        // previous result, so cards and charts update in place
+        // (numbers count from old to new) instead of remounting.
+        <div className="relative">
+          {updating && (
+            <UpdatingBanner
+              targetA={settings.targetA}
+              targetB={settings.targetB}
+            />
+          )}
+
+          <div
+            aria-busy={updating}
+            inert={updating}
+            className={`transition-[opacity,filter] duration-300 ${
+              updating
+                ? "pointer-events-none select-none opacity-45 saturate-50"
+                : ""
+            }`}
+          >
+            <ComparisonView data={shown} />
+          </div>
+        </div>
+      ) : loading ? (
+        <CompareSkeleton />
       ) : null}
     </div>
   );
@@ -242,17 +279,23 @@ function ComparisonView({
 
   if (!meta.has_data) {
     return (
-      <>
-        <div className="rounded-[20px] border border-black/[0.07] bg-white/95 p-8 text-center shadow-[0_10px_30px_rgba(40,55,45,0.055)]">
-          <div className="text-[9px] font-black uppercase tracking-[0.2em] text-[#7a847d]">
+      <div className="space-y-6">
+        <div
+          className={`${motion.fadeUp} relative overflow-hidden rounded-[22px] border border-[#263449] bg-[#111B2B]/90 px-6 py-14 text-center`}
+        >
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#263449] bg-[#162235] text-lg text-[#64748B]">
+            ∅
+          </div>
+
+          <div className="mt-5 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#64748B]">
             No matching comments
           </div>
 
-          <h2 className="mt-2 font-serif text-2xl font-black text-[#18231c]">
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[#F8FAFC]">
             Nothing to compare yet
           </h2>
 
-          <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-[#5f6a63]">
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[#94A3B8]">
             None of the {meta.comments_scanned.toLocaleString("en-IN")}{" "}
             stored comments
             {meta.date_range.filter_applied
@@ -265,34 +308,47 @@ function ComparisonView({
 
           <Link
             href="/"
-            className="mt-5 inline-flex rounded-full bg-[#138a55] px-5 py-2.5 text-[11px] font-black text-white shadow-[0_5px_15px_rgba(19,138,85,0.18)] transition hover:bg-[#0f7748]"
+            className="mt-6 inline-flex rounded-full bg-[#10B981] px-5 py-2.5 text-[13px] font-semibold text-[#04120C] shadow-[0_0_30px_-8px_rgba(16,185,129,0.8)] transition hover:bg-[#34D399] active:scale-[0.98]"
           >
             Analyse a video
           </Link>
         </div>
 
         <MethodNotes metadata={meta} overall={data.overall_comparison} />
-      </>
+      </div>
     );
   }
 
   return (
-    <>
-      <div className="grid gap-4 md:grid-cols-2">
+    <div className="space-y-6">
+      <div className="relative grid gap-5 md:grid-cols-2">
         <TargetSummaryCard
           side="target_a"
           input={meta.target_a.input}
           summary={data.overall_comparison.target_a}
+          revealDelay={0}
         />
 
         <TargetSummaryCard
           side="target_b"
           input={meta.target_b.input}
           summary={data.overall_comparison.target_b}
+          revealDelay={90}
         />
+
+        {/* VS marker between the cards (desktop) */}
+        <div
+          className={`${motion.fadeUp} pointer-events-none absolute left-1/2 top-1/2 z-10 hidden h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center md:flex`}
+          style={delay(180)}
+          aria-hidden="true"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#334155] bg-[#0B1220] text-[11px] font-bold tracking-[0.18em] text-[#94A3B8] shadow-[0_0_0_6px_#080D18]">
+            VS
+          </div>
+        </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-6 xl:grid-cols-2">
         <StanceComparisonChart
           targetA={data.overall_comparison.target_a}
           targetB={data.overall_comparison.target_b}
@@ -313,7 +369,7 @@ function ComparisonView({
         filterApplied={meta.date_range.filter_applied}
       />
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         <AudienceOverlap
           overlap={data.audience_overlap}
           nameA={nameA}
@@ -327,13 +383,38 @@ function ComparisonView({
       </div>
 
       <MethodNotes metadata={meta} overall={data.overall_comparison} />
-    </>
+    </div>
   );
 }
 
 /* =============================================================
    STATES
 ============================================================= */
+
+function UpdatingBanner({
+  targetA,
+  targetB,
+}: {
+  targetA: string;
+  targetB: string;
+}) {
+  return (
+    <div className="sticky top-20 z-20 mb-4 flex justify-center">
+      <div
+        className={`${motion.fadeIn} flex items-center gap-3 overflow-hidden rounded-full border border-[#263449] bg-[#0B1220]/95 px-4 py-2 text-xs text-[#CBD5E1] shadow-[0_12px_30px_-10px_rgba(0,0,0,0.8)] backdrop-blur`}
+      >
+        <span className="relative h-1 w-16 overflow-hidden rounded-full bg-[#263449]">
+          <span className={motion.progress} />
+        </span>
+        Updating to{" "}
+        <span className="font-semibold text-[#F8FAFC]">
+          {targetA} vs {targetB}
+        </span>
+        <span className="text-[#64748B]">· previous results dimmed</span>
+      </div>
+    </div>
+  );
+}
 
 function Notice({
   tone,
@@ -346,48 +427,56 @@ function Notice({
 }) {
   const styles =
     tone === "error"
-      ? "border-red-500/20 bg-[#fff0ed] text-[#b3362b]"
-      : "border-amber-500/25 bg-[#fff8e6] text-[#8a5a00]";
+      ? "border-rose-400/25 bg-rose-500/[0.07] text-rose-300"
+      : "border-amber-400/25 bg-amber-400/[0.07] text-amber-200";
 
   return (
     <div
       role="alert"
-      className={`rounded-[18px] border p-5 shadow-sm ${styles}`}
+      className={`${motion.fadeUp} flex gap-4 rounded-[20px] border p-5 ${styles}`}
     >
-      <div className="text-[10px] font-black uppercase tracking-[0.18em]">
-        {title}
+      <div
+        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-current/30 text-sm font-bold"
+        aria-hidden="true"
+      >
+        !
       </div>
 
-      <p className="mt-1 text-sm font-semibold text-[#17211b]">
-        {message}
-      </p>
+      <div>
+        <div className="text-[11px] font-semibold uppercase tracking-[0.18em]">
+          {title}
+        </div>
+
+        <p className="mt-1 text-sm text-[#F8FAFC]">{message}</p>
+      </div>
     </div>
   );
 }
 
 export function CompareSkeleton() {
-  const block =
-    "rounded-[20px] border border-black/[0.06] bg-white/70 shadow-[0_10px_30px_rgba(40,55,45,0.04)]";
+  const block = `${motion.shimmer} rounded-[22px] border border-[#263449] bg-[#111B2B]/70`;
 
   return (
     <div
-      className="mt-6 animate-pulse space-y-5"
+      className="space-y-6"
       aria-busy="true"
       aria-label="Loading comparison"
     >
-      <div className={`${block} h-24`} />
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className={`${block} h-44`} />
-        <div className={`${block} h-44`} />
+      <div className="relative h-1 overflow-hidden rounded-full bg-[#162235]">
+        <span className={motion.progress} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div className={`${block} h-80`} />
-        <div className={`${block} h-80`} />
+      <div className="grid gap-5 md:grid-cols-2">
+        <div className={`${block} h-[244px]`} />
+        <div className={`${block} h-[244px]`} />
       </div>
 
-      <div className={`${block} h-80`} />
+      <div className="grid gap-6 xl:grid-cols-2">
+        <div className={`${block} h-[520px]`} />
+        <div className={`${block} h-[520px]`} />
+      </div>
+
+      <div className={`${block} h-[460px]`} />
     </div>
   );
 }

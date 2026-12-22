@@ -19,6 +19,14 @@ import {
   type TargetSummary,
 } from "../../../api/compare";
 import { SIDE_COLORS } from "../../../lib/targets";
+import { usePrefersReducedMotion } from "./motion";
+import {
+  Badge,
+  CHART_THEME,
+  ChartTooltip,
+  Panel,
+  SeriesLegend,
+} from "./ui";
 
 /* =============================================================
    TARGET-SPECIFIC STANCE
@@ -26,7 +34,7 @@ import { SIDE_COLORS } from "../../../lib/targets";
    Grouped bars: one group per stance category, one bar per
    target. Bars show the SHARE of each target's own mentions,
    so targets with different mention volumes stay comparable.
-   Counts are in the tooltip and the table below the chart.
+   Raw counts are in the tooltip and the table under the chart.
 ============================================================= */
 
 const SHORT_STANCE_LABELS: Record<string, string> = {
@@ -56,11 +64,20 @@ export default function StanceComparisonChart({
 
   return (
     <GroupedShareChart
+      revealDelay={160}
       eyebrow="Target-aware analysis"
       title="Political Stance"
-      badge="Per target"
-      badgeClass="border-red-500/20 bg-red-50 text-red-600"
-      description="Stance is decided separately for each target, from the part of the comment about that target. A comment can support one and oppose the other."
+      badge={<Badge tone="emerald" dot>Per target</Badge>}
+      description={
+        <>
+          Stance is decided{" "}
+          <span className="font-semibold text-[#F8FAFC]">
+            separately for each target
+          </span>
+          , from the part of the comment about that target. One
+          comment can support one target and oppose the other.
+        </>
+      }
       rows={rows}
       nameA={targetA.target}
       nameB={targetB.target}
@@ -88,7 +105,6 @@ export function GroupedShareChart({
   eyebrow,
   title,
   badge,
-  badgeClass,
   description,
   rows,
   nameA,
@@ -96,11 +112,11 @@ export function GroupedShareChart({
   totalA,
   totalB,
   footer,
+  revealDelay = 0,
 }: {
   eyebrow: string;
   title: string;
-  badge: string;
-  badgeClass: string;
+  badge: ReactNode;
   description: ReactNode;
   rows: ShareRow[];
   nameA: string;
@@ -108,53 +124,50 @@ export function GroupedShareChart({
   totalA: number;
   totalB: number;
   footer?: ReactNode;
+  revealDelay?: number;
 }) {
+  const reducedMotion = usePrefersReducedMotion();
   const maxShare = Math.max(0, ...rows.flatMap((row) => [row.a, row.b]));
   const yMax = Math.max(10, Math.ceil(maxShare / 10) * 10);
 
   return (
-    <section className="rounded-[20px] border border-black/[0.07] bg-white/95 p-6 shadow-[0_10px_30px_rgba(40,55,45,0.055)]">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="text-[9px] font-black uppercase tracking-[0.2em] text-[#7a847d]">
-            {eyebrow}
-          </div>
-
-          <h3 className="mt-1 font-serif text-2xl font-black text-[#18231c]">
-            {title}
-          </h3>
-        </div>
-
-        <div
-          className={`shrink-0 rounded-lg border px-3 py-1.5 text-[9px] font-black uppercase tracking-widest ${badgeClass}`}
-        >
-          {badge}
-        </div>
-      </div>
-
-      <p className="mt-2 text-xs leading-5 text-[#5f6a63]">
+    <Panel
+      eyebrow={eyebrow}
+      title={title}
+      badge={badge}
+      revealDelay={revealDelay}
+      className="flex flex-col"
+    >
+      <p className="text-[13px] leading-6 text-[#94A3B8]">
         {description}
       </p>
 
-      <SeriesLegend nameA={nameA} nameB={nameB} />
+      <div className="mt-4">
+        <SeriesLegend nameA={nameA} nameB={nameB} />
+      </div>
 
-      <div className="mt-3 h-64 w-full">
+      <div className="mt-3 h-[260px] w-full sm:h-[280px]">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
             data={rows}
-            margin={{ top: 8, right: 4, bottom: 0, left: -12 }}
-            barGap={2}
-            barCategoryGap="22%"
+            margin={{ top: 10, right: 4, bottom: 0, left: -8 }}
+            barGap={3}
+            barCategoryGap="24%"
             accessibilityLayer
           >
-            <CartesianGrid vertical={false} stroke="#e9ebe7" />
+            <CartesianGrid
+              vertical={false}
+              stroke={CHART_THEME.grid}
+              strokeDasharray="3 5"
+            />
 
             <XAxis
               dataKey="short"
               interval={0}
               tickLine={false}
-              axisLine={{ stroke: "#d8dcd6" }}
-              tick={{ fontSize: 10, fill: "#5f6a63", fontWeight: 600 }}
+              axisLine={{ stroke: CHART_THEME.axis }}
+              tick={<WrappedTick />}
+              height={44}
             />
 
             <YAxis
@@ -162,12 +175,13 @@ export function GroupedShareChart({
               tickFormatter={(value: number) => `${value}%`}
               tickLine={false}
               axisLine={false}
-              tick={{ fontSize: 10, fill: "#8a938d" }}
-              width={44}
+              tick={{ fontSize: 11, fill: CHART_THEME.muted }}
+              width={46}
             />
 
             <Tooltip
-              cursor={{ fill: "rgba(23,33,27,0.04)" }}
+              cursor={{ fill: CHART_THEME.cursor, radius: 8 }}
+              animationDuration={150}
               content={({ active, payload }) => {
                 const row = payload?.[0]?.payload as ShareRow | undefined;
 
@@ -182,14 +196,15 @@ export function GroupedShareChart({
                       {
                         color: SIDE_COLORS.target_a,
                         name: nameA,
-                        value: `${row.a}% · ${formatNumber(row.aCount)} of ${formatNumber(totalA)}`,
+                        value: `${row.a}% · ${formatNumber(row.aCount)} / ${formatNumber(totalA)}`,
                       },
                       {
                         color: SIDE_COLORS.target_b,
                         name: nameB,
-                        value: `${row.b}% · ${formatNumber(row.bCount)} of ${formatNumber(totalB)}`,
+                        value: `${row.b}% · ${formatNumber(row.bCount)} / ${formatNumber(totalB)}`,
                       },
                     ]}
+                    note="Share of each target's own mentions"
                   />
                 );
               }}
@@ -200,8 +215,10 @@ export function GroupedShareChart({
               name={nameA}
               fill={SIDE_COLORS.target_a}
               radius={[4, 4, 0, 0]}
-              maxBarSize={28}
-              isAnimationActive={false}
+              maxBarSize={30}
+              isAnimationActive={!reducedMotion}
+              animationDuration={900}
+              animationEasing="ease-out"
             />
 
             <Bar
@@ -209,8 +226,11 @@ export function GroupedShareChart({
               name={nameB}
               fill={SIDE_COLORS.target_b}
               radius={[4, 4, 0, 0]}
-              maxBarSize={28}
-              isAnimationActive={false}
+              maxBarSize={30}
+              isAnimationActive={!reducedMotion}
+              animationBegin={120}
+              animationDuration={900}
+              animationEasing="ease-out"
             />
           </BarChart>
         </ResponsiveContainer>
@@ -225,76 +245,46 @@ export function GroupedShareChart({
       />
 
       {footer}
-    </section>
+    </Panel>
   );
 }
 
-/* =============================================================
-   SMALL SHARED PIECES
-============================================================= */
+/* -------------------------------------------------------------
+   X-AXIS TICK — one word per line, so long category names
+   ("No stance", "Not analyzed") never collide on phones.
+------------------------------------------------------------- */
 
-export function SeriesLegend({
-  nameA,
-  nameB,
+function WrappedTick({
+  x = 0,
+  y = 0,
+  payload,
 }: {
-  nameA: string;
-  nameB: string;
+  x?: number | string;
+  y?: number | string;
+  payload?: { value?: string | number };
 }) {
+  const words = String(payload?.value ?? "").split(" ");
+
   return (
-    <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-xs font-semibold text-[#536058]">
-      <li className="flex items-center gap-2">
-        <span
-          className="h-3 w-3 rounded-[4px]"
-          style={{ backgroundColor: SIDE_COLORS.target_a }}
-          aria-hidden="true"
-        />
-        {nameA}
-        <span className="text-[#8a938d]">(A)</span>
-      </li>
-
-      <li className="flex items-center gap-2">
-        <span
-          className="h-3 w-3 rounded-[4px]"
-          style={{ backgroundColor: SIDE_COLORS.target_b }}
-          aria-hidden="true"
-        />
-        {nameB}
-        <span className="text-[#8a938d]">(B)</span>
-      </li>
-    </ul>
-  );
-}
-
-export function ChartTooltip({
-  title,
-  lines,
-}: {
-  title: string;
-  lines: { color: string; name: string; value: string }[];
-}) {
-  return (
-    <div className="rounded-xl border border-black/10 bg-white px-3 py-2 text-xs shadow-[0_10px_30px_rgba(40,55,45,0.12)]">
-      <div className="mb-1 font-black text-[#17211b]">{title}</div>
-
-      {lines.map((line) => (
-        <div
-          key={line.name}
-          className="flex items-center gap-2 text-[#536058]"
-        >
-          <span
-            className="h-2.5 w-2.5 rounded-full"
-            style={{ backgroundColor: line.color }}
-            aria-hidden="true"
-          />
-          <span className="font-semibold">{line.name}</span>
-          <span className="ml-auto pl-3 font-black text-[#17211b]">
-            {line.value}
-          </span>
-        </div>
+    <text
+      x={Number(x)}
+      y={Number(y) + 6}
+      textAnchor="middle"
+      fill={CHART_THEME.tick}
+      fontSize={12}
+    >
+      {words.map((word, index) => (
+        <tspan key={index} x={Number(x)} dy={index === 0 ? 10 : 14}>
+          {word}
+        </tspan>
       ))}
-    </div>
+    </text>
   );
 }
+
+/* -------------------------------------------------------------
+   COUNTS + PERCENTAGES TABLE
+------------------------------------------------------------- */
 
 function ShareTable({
   rows,
@@ -310,18 +300,24 @@ function ShareTable({
   totalB: number;
 }) {
   return (
-    <div className="mt-4 overflow-x-auto">
-      <table className="w-full text-left text-xs">
+    <div className="mt-5 overflow-x-auto rounded-2xl border border-[#263449] bg-[#0B1220]/60">
+      <table className="w-full text-left text-[12.5px] sm:text-[13px]">
         <thead>
-          <tr className="border-b border-black/[0.07] text-[9px] uppercase tracking-[0.14em] text-[#8a938d]">
-            <th scope="col" className="py-2 pr-2 font-black">
+          <tr className="border-b border-[#263449] text-[10px] uppercase tracking-[0.16em] text-[#64748B]">
+            <th scope="col" className="px-3 py-2.5 font-semibold sm:px-4">
               Category
             </th>
-            <th scope="col" className="py-2 pr-2 text-right font-black">
-              {nameA}
+            <th scope="col" className="px-3 py-2.5 text-right font-semibold sm:px-4">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: SIDE_COLORS.target_a }} />
+                {nameA}
+              </span>
             </th>
-            <th scope="col" className="py-2 text-right font-black">
-              {nameB}
+            <th scope="col" className="px-3 py-2.5 text-right font-semibold sm:px-4">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: SIDE_COLORS.target_b }} />
+                {nameB}
+              </span>
             </th>
           </tr>
         </thead>
@@ -330,34 +326,34 @@ function ShareTable({
           {rows.map((row) => (
             <tr
               key={row.key}
-              className="border-b border-black/[0.04] text-[#536058]"
+              className="border-b border-[#1C2738] text-[#94A3B8] transition-colors hover:bg-white/[0.02]"
             >
-              <th scope="row" className="py-1.5 pr-2 font-semibold">
+              <th scope="row" className="px-3 py-2 font-medium text-[#CBD5E1] sm:px-4">
                 {row.label}
               </th>
-              <td className="py-1.5 pr-2 text-right">
-                <span className="font-black text-[#17211b]">
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums sm:px-4">
+                <span className="font-semibold text-[#F8FAFC]">
                   {formatNumber(row.aCount)}
                 </span>{" "}
-                <span className="text-[#8a938d]">({row.a}%)</span>
+                <span className="text-[#64748B]">({row.a}%)</span>
               </td>
-              <td className="py-1.5 text-right">
-                <span className="font-black text-[#17211b]">
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums sm:px-4">
+                <span className="font-semibold text-[#F8FAFC]">
                   {formatNumber(row.bCount)}
                 </span>{" "}
-                <span className="text-[#8a938d]">({row.b}%)</span>
+                <span className="text-[#64748B]">({row.b}%)</span>
               </td>
             </tr>
           ))}
 
-          <tr className="text-[#536058]">
-            <th scope="row" className="py-1.5 pr-2 font-black">
+          <tr className="text-[#94A3B8]">
+            <th scope="row" className="px-3 py-2.5 font-semibold text-[#F8FAFC] sm:px-4">
               Mentions
             </th>
-            <td className="py-1.5 pr-2 text-right font-black text-[#17211b]">
+            <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-[#F8FAFC] sm:px-4">
               {formatNumber(totalA)}
             </td>
-            <td className="py-1.5 text-right font-black text-[#17211b]">
+            <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-[#F8FAFC] sm:px-4">
               {formatNumber(totalB)}
             </td>
           </tr>

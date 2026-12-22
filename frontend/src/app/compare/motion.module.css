@@ -1,0 +1,237 @@
+/* =============================================================
+   POLIVERSE — COMPARISON MOTION SYSTEM
+   -------------------------------------------------------------
+   Scoped (CSS Module) keyframes for the /compare experience.
+   Everything here is transform / opacity only, runs once, and
+   is switched off under prefers-reduced-motion. The only loops
+   are the loading shimmer / progress bar (visible only while a
+   request is in flight) and a very slow background drift.
+============================================================= */
+
+/* ---------- entrance ---------- */
+
+.fadeUp {
+  opacity: 0;
+  animation: fadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: var(--pv-delay, 0ms);
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.fadeIn {
+  animation: fadeIn 0.35s ease-out both;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---------- background glow (very slow drift) ---------- */
+
+.glowA,
+.glowB {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.glowA {
+  animation: driftA 38s ease-in-out infinite alternate;
+}
+
+.glowB {
+  animation: driftB 46s ease-in-out infinite alternate;
+}
+
+@keyframes driftA {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(60px, 40px, 0) scale(1.08);
+  }
+}
+
+@keyframes driftB {
+  from {
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  to {
+    transform: translate3d(-70px, -30px, 0) scale(0.96);
+  }
+}
+
+/* ---------- hero accent: chart lines draw once ---------- */
+
+.drawLine {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 1200;
+  animation: drawLine 2.4s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  animation-delay: var(--pv-delay, 0ms);
+}
+
+@keyframes drawLine {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ---------- leader image reveal ---------- */
+
+.imageReveal {
+  animation: imageReveal 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes imageReveal {
+  from {
+    opacity: 0;
+    transform: scale(1.08);
+    filter: blur(6px) saturate(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+/* ---------- proportional bars grow from the left ---------- */
+
+.growX {
+  transform-origin: left center;
+  animation: growX 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--pv-delay, 0ms);
+}
+
+@keyframes growX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* ---------- tooltips & popovers ---------- */
+
+.popIn {
+  transform-origin: top center;
+  animation: popIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- loading: shimmer + progress ---------- */
+
+.shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(148, 163, 184, 0.07),
+    transparent
+  );
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.progress {
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, #10b981, transparent);
+  animation: progress 1.3s ease-in-out infinite;
+}
+
+@keyframes progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/* ---------- swap button ---------- */
+
+.spin {
+  animation: spin 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(180deg);
+  }
+}
+
+/* ---------- reduced motion: no movement at all ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .fadeUp,
+  .fadeIn,
+  .imageReveal,
+  .growX,
+  .popIn,
+  .drawLine,
+  .spin {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    filter: none;
+    stroke-dashoffset: 0;
+  }
+
+  .glowA,
+  .glowB,
+  .shimmer::after {
+    animation: none;
+  }
+
+  .progress {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}
