@@ -35,7 +35,9 @@ def get_video_details(video_id):
         id=video_id
     )
 
-    response = request.execute()
+    # Retry so a stale keep-alive connection
+    # (SSLEOFError after idle) reconnects instead of failing.
+    response = request.execute(num_retries=3)
 
     if not response["items"]:
         return None
@@ -74,7 +76,7 @@ def get_video_comments(
             textFormat="plainText"
         )
 
-        response = request.execute()
+        response = request.execute(num_retries=3)
 
         for item in response.get("items", []):
 

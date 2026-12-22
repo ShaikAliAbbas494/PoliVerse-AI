@@ -24,7 +24,12 @@ from app.services.stance_service import (
 
 from app.services.target_matcher import (
     mentions_target,
-    is_ambiguous_target
+    is_ambiguous_target,
+    resolve_target
+)
+
+from app.services.target_summary import (
+    summarize_target
 )
 
 from app.database import get_db
@@ -57,15 +62,19 @@ def is_target_mentioned(
     return mentions_target(text, target)
 
 
+# =========================================================
+# API
+# =========================================================
+
 @router.post("/fetch-comments")
 def fetch_comments(
     request: YouTubeURL,
     db: Session = Depends(get_db)
 ):
 
-    # -----------------------------------------
+    # =====================================================
     # 1. VALIDATE TARGET
-    # -----------------------------------------
+    # =====================================================
 
     target = request.target.strip()
 
@@ -89,9 +98,9 @@ def fetch_comments(
         )
 
 
-    # -----------------------------------------
+    # =====================================================
     # 2. EXTRACT VIDEO ID
-    # -----------------------------------------
+    # =====================================================
 
     video_id = extract_video_id(request.url)
 
@@ -102,9 +111,9 @@ def fetch_comments(
         )
 
 
-    # -----------------------------------------
+    # =====================================================
     # 3. GET VIDEO DETAILS
-    # -----------------------------------------
+    # =====================================================
 
     video = get_video_details(video_id)
 
@@ -115,9 +124,9 @@ def fetch_comments(
         )
 
 
-    # -----------------------------------------
-    # 4. SAVE VIDEO
-    # -----------------------------------------
+    # =====================================================
+    # 4. SAVE / GET VIDEO
+    # =====================================================
 
     saved_video = create_video(
         db=db,
@@ -127,9 +136,9 @@ def fetch_comments(
     )
 
 
-    # -----------------------------------------
+    # =====================================================
     # 5. FETCH COMMENTS
-    # -----------------------------------------
+    # =====================================================
 
     comments = get_video_comments(video_id)
 
@@ -138,16 +147,18 @@ def fetch_comments(
     new_comments_analyzed = 0
     existing_comments = 0
 
+    target_relevant_comments = 0
 
-    # -----------------------------------------
+
+    # =====================================================
     # 6. PROCESS COMMENTS
-    # -----------------------------------------
+    # =====================================================
 
     for comment in comments:
 
-        # -------------------------------------
+        # -------------------------------------------------
         # PREPROCESSING
-        # -------------------------------------
+        # -------------------------------------------------
 
         preprocessing_result = preprocess_comment(
             comment["comment"]
@@ -164,9 +175,9 @@ def fetch_comments(
         ]
 
 
-        # -------------------------------------
+        # -------------------------------------------------
         # SAVE COMMENT
-        # -------------------------------------
+        # -------------------------------------------------
 
         saved_comment = create_comment(
             db=db,
@@ -181,9 +192,19 @@ def fetch_comments(
         )
 
 
-        # -------------------------------------
+        # =================================================
+        # TARGET MENTION CHECK
+        # =================================================
+
+        target_mentioned = is_target_mentioned(
+            cleaned_text,
+            target
+        )
+
+
+        # =================================================
         # CHECK EXISTING ANALYSIS
-        # -------------------------------------
+        # =================================================
 
         existing_sentiment = (
             get_sentiment_by_comment_and_target(
@@ -194,9 +215,9 @@ def fetch_comments(
         )
 
 
-        # -------------------------------------
+        # =================================================
         # ANALYZE COMMENT
-        # -------------------------------------
+        # =================================================
 
         if existing_sentiment:
 
@@ -206,18 +227,18 @@ def fetch_comments(
 
         else:
 
-            # ---------------------------------
+            # ---------------------------------------------
             # GENERAL SENTIMENT
-            # ---------------------------------
+            # ---------------------------------------------
 
             sentiment_result = analyze_sentiment(
                 cleaned_text
             )
 
 
-            # ---------------------------------
-            # TARGET-AWARE POLITICAL STANCE
-            # ---------------------------------
+            # ---------------------------------------------
+            # TARGET-AWARE STANCE
+            # ---------------------------------------------
 
             stance_result = analyze_stance(
                 cleaned_text,
@@ -225,9 +246,9 @@ def fetch_comments(
             )
 
 
-            # ---------------------------------
+            # ---------------------------------------------
             # SAVE ANALYSIS
-            # ---------------------------------
+            # ---------------------------------------------
 
             saved_sentiment = create_sentiment(
                 db=db,
@@ -260,9 +281,18 @@ def fetch_comments(
             new_comments_analyzed += 1
 
 
-        # -------------------------------------
-        # RESPONSE
-        # -------------------------------------
+        # =================================================
+        # TARGET RELEVANCE
+        # =================================================
+
+        if target_mentioned:
+
+            target_relevant_comments += 1
+
+
+        # =================================================
+        # RESPONSE OBJECT
+        # =================================================
 
         analyzed_comments.append({
 
@@ -282,11 +312,19 @@ def fetch_comments(
 
             "published_at": comment["published_at"],
 
+            # ---------------------------------------------
+            # SENTIMENT
+            # ---------------------------------------------
+
             "sentiment": saved_sentiment.prediction,
 
             "confidence": float(
                 saved_sentiment.confidence
             ),
+
+            # ---------------------------------------------
+            # TARGET
+            # ---------------------------------------------
 
             "stance_target": (
                 saved_sentiment.stance_target
@@ -300,13 +338,135 @@ def fetch_comments(
                 )
                 if saved_sentiment.stance_confidence
                 else None
-            )
+            ),
+
+            # ---------------------------------------------
+            # TARGET RELEVANCE
+            # ---------------------------------------------
+
+            "target_relevant": target_mentioned
         })
 
 
-    # -----------------------------------------
-    # 7. FINAL RESPONSE
-    # -----------------------------------------
+    # =====================================================
+    # 7. TARGET-RELEVANT COMMENTS
+    # =====================================================
+
+    target_comments = [
+        comment
+        for comment in analyzed_comments
+        if comment["target_relevant"]
+    ]
+
+
+    # =====================================================
+    # 8. TARGET SENTIMENT
+    # =====================================================
+
+    target_positive = sum(
+        1
+        for comment in target_comments
+        if comment["sentiment"] == "Positive"
+    )
+
+    target_neutral = sum(
+        1
+        for comment in target_comments
+        if comment["sentiment"] == "Neutral"
+    )
+
+    target_negative = sum(
+        1
+        for comment in target_comments
+        if comment["sentiment"] == "Negative"
+    )
+
+
+    # =====================================================
+    # 9. TARGET STANCE
+    # =====================================================
+
+    support_count = sum(
+        1
+        for comment in analyzed_comments
+        if comment["stance"] == "Support"
+        and comment["target_relevant"]
+    )
+
+    oppose_count = sum(
+        1
+        for comment in analyzed_comments
+        if comment["stance"] == "Oppose"
+        and comment["target_relevant"]
+    )
+
+    neutral_stance_count = sum(
+        1
+        for comment in analyzed_comments
+        if comment["stance"] == "Neutral"
+        and comment["target_relevant"]
+    )
+
+    uncertain_count = sum(
+        1
+        for comment in analyzed_comments
+        if comment["stance"] == "Uncertain"
+        and comment["target_relevant"]
+    )
+
+    no_political_stance_count = sum(
+        1
+        for comment in analyzed_comments
+        if not comment["target_relevant"]
+    )
+
+
+    # =====================================================
+    # 10. TARGET SUMMARY (consistent dashboard metrics)
+    # =====================================================
+    # For this video only: comments_analyzed,
+    # target_mentions, and sentiment / stance distributions
+    # over the comments that mention the target (each adds
+    # up to target_mentions). See
+    # app/services/target_summary.py.
+    # Only computed for supported targets: unknown targets are
+    # matched approximately, so no summary is given for them.
+    # The target_sentiment / target_stance blocks below are kept
+    # unchanged for backward compatibility.
+
+    resolved_target = resolve_target(target)
+
+    if resolved_target is not None:
+
+        target_summary = summarize_target(
+            [
+                {
+                    "mentioned": comment["target_relevant"],
+                    "sentiment": comment["sentiment"],
+                    "stance": comment["stance"]
+                }
+                for comment in analyzed_comments
+            ],
+            target=target,
+            resolved_target=resolved_target
+        )
+
+        target_summary_unavailable_reason = None
+
+    else:
+
+        target_summary = None
+
+        target_summary_unavailable_reason = (
+            "Unsupported target: detailed target metrics are "
+            "available for KCR, BRS, Revanth Reddy, BJP and "
+            "Congress only"
+        )
+
+
+    # =====================================================
+    # 11. FINAL RESPONSE
+    # =====================================================
 
     return {
 
@@ -316,7 +476,15 @@ def fetch_comments(
             "analysis completed successfully"
         ),
 
+        # -------------------------------------------------
+        # TARGET
+        # -------------------------------------------------
+
         "target": target,
+
+        # -------------------------------------------------
+        # VIDEO
+        # -------------------------------------------------
 
         "video": {
 
@@ -333,9 +501,17 @@ def fetch_comments(
             )
         },
 
+        # -------------------------------------------------
+        # TOTAL COMMENTS
+        # -------------------------------------------------
+
         "total_comments": len(
             analyzed_comments
         ),
+
+        # -------------------------------------------------
+        # ANALYSIS COUNTS
+        # -------------------------------------------------
 
         "new_comments_analyzed": (
             new_comments_analyzed
@@ -344,6 +520,77 @@ def fetch_comments(
         "existing_comments": (
             existing_comments
         ),
+
+        # -------------------------------------------------
+        # TARGET RELEVANCE
+        # -------------------------------------------------
+
+        "target_relevant_comments": (
+            target_relevant_comments
+        ),
+
+        "target_irrelevant_comments": (
+            len(analyzed_comments)
+            - target_relevant_comments
+        ),
+
+        # -------------------------------------------------
+        # TARGET SENTIMENT
+        # -------------------------------------------------
+
+        "target_sentiment": {
+
+            "target": target,
+
+            "total_analyzed": (
+                len(target_comments)
+            ),
+
+            "positive": target_positive,
+
+            "neutral": target_neutral,
+
+            "negative": target_negative
+        },
+
+        # -------------------------------------------------
+        # TARGET STANCE
+        # -------------------------------------------------
+
+        "target_stance": {
+
+            "target": target,
+
+            "total_analyzed": (
+                len(target_comments)
+            ),
+
+            "support": support_count,
+
+            "oppose": oppose_count,
+
+            "neutral": neutral_stance_count,
+
+            "uncertain": uncertain_count,
+
+            "no_political_stance": (
+                no_political_stance_count
+            )
+        },
+
+        # -------------------------------------------------
+        # TARGET SUMMARY (this video; see step 10)
+        # -------------------------------------------------
+
+        "target_summary": target_summary,
+
+        "target_summary_unavailable_reason": (
+            target_summary_unavailable_reason
+        ),
+
+        # -------------------------------------------------
+        # COMMENTS
+        # -------------------------------------------------
 
         "comments": analyzed_comments
     }
