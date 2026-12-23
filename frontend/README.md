@@ -1,36 +1,24 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PoliVerse AI – Frontend
 
-## Getting Started
+This folder contains the Next.js frontend of PoliVerse AI.
 
-First, run the development server:
+For the project overview, setup (backend, database and frontend), environment
+variables, API endpoints and testing, see the **[root README](../README.md)**.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Quick reference (from this folder):
+
+```bat
+npm ci          # install the exact dependency versions from package-lock.json
+npm run dev     # development server on http://localhost:3000
+npm test        # Node.js test runner (tests/*.test.mjs)
+npm run lint    # ESLint
+npm run build   # production build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Only `npm run dev` needs the backend running on `http://127.0.0.1:8000`
+(the dashboard (`/`) and comparison (`/compare`) pages request their data
+from it; the News page uses sample data). `npm ci`, `npm test`, `npm run lint` and
+`npm run build` do not need the backend.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The News page (`/news`) currently shows sample data only; see the root README,
+section 15.

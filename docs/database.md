@@ -284,6 +284,22 @@ venv\Scripts\alembic -x disposable_database=<name> upgrade head
 PostgreSQL database.) Then start the API; the startup log should say
 `Database migration status: up_to_date`.
 
+**Limitation: a developer's own application database.** These commands
+work only for a database that is **not protected** (section 4). A
+database whose host, port and name equal those in `DATABASE_URL` *is*
+protected, so a new developer's own database, once `DATABASE_URL`
+points at it, cannot be migrated this way: `upgrade` asks for the
+production approvals and verified backup of runbook A. A simpler, safe
+first-time path for that case has **not yet been designed and
+reviewed**. Until it has been:
+
+- do not change, blank or remove `DATABASE_URL`, and do not add
+  `-x disposable_database` for that database, to make the guard treat it
+  as disposable — that bypasses the protection;
+- ask the project maintainer how to initialise the development
+  database;
+- never use the production database (`poliverse_ai`) for development.
+
 ### C. Startup migration check (replaces `create_all`)
 
 1. **Done (Phase 3):** `Base.metadata.create_all(bind=engine)` was
