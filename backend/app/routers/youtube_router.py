@@ -51,6 +51,9 @@ router = APIRouter(
     tags=["YouTube"]
 )
 
+# Comments (with their analyses) committed per transaction.
+COMMIT_CHUNK_SIZE = 100
+
 
 # =========================================================
 # TARGET RELEVANCE FUNCTION
@@ -164,11 +167,14 @@ def fetch_comments(
     # 5. SAVE / GET VIDEO
     # =====================================================
 
+    # Committed on its own (as before): the video row exists even
+    # if a later chunk fails, and its unique key is locked only briefly.
     saved_video = create_video(
         db=db,
         youtube_video_id=video["video_id"],
         title=video["title"],
-        channel_name=video["channel_name"]
+        channel_name=video["channel_name"],
+        published_at=video.get("published_at")
     )
 
     analyzed_comments = []
@@ -182,8 +188,15 @@ def fetch_comments(
     # =====================================================
     # 6. PROCESS COMMENTS
     # =====================================================
+    # Comments and their analyses are flushed (not committed) one by
+    # one: each gets its ID and is visible to the lookups below, so a
+    # comment ID that appears twice in one fetch is reused exactly as
+    # before. They are committed every COMMIT_CHUNK_SIZE comments and
+    # at the end. If processing fails, only the current chunk is rolled
+    # back (get_db closes the session); earlier chunks stay stored and
+    # are reused by the next request.
 
-    for comment in comments:
+    for position, comment in enumerate(comments, start=1):
 
         # -------------------------------------------------
         # PREPROCESSING
@@ -217,7 +230,8 @@ def fetch_comments(
             language=language,
             is_emoji_only=is_emoji_only,
             likes=comment["likes"],
-            published_at=comment["published_at"]
+            published_at=comment["published_at"],
+            commit=False
         )
 
 
@@ -304,7 +318,9 @@ def fetch_comments(
                 model_name=(
                     "cardiffnlp/"
                     "twitter-roberta-base-sentiment-latest"
-                )
+                ),
+
+                commit=False
             )
 
             new_comments_analyzed += 1
@@ -375,6 +391,14 @@ def fetch_comments(
 
             "target_relevant": target_mentioned
         })
+
+        # The response item above is built before the commit:
+        # committing expires the session's loaded objects.
+        if position % COMMIT_CHUNK_SIZE == 0:
+            db.commit()
+
+    # Last, partial chunk.
+    db.commit()
 
 
     # =====================================================

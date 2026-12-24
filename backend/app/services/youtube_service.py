@@ -9,6 +9,8 @@ from dotenv import load_dotenv
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
+from app.utils.youtube_utils import parse_youtube_timestamp
+
 from app.services.youtube_errors import (
     YouTubeAuthFailed,
     YouTubeConnectionFailed,
@@ -203,10 +205,20 @@ def get_video_details(video_id):
 
     snippet = response["items"][0]["snippet"]
 
+    # Naive UTC datetime, or None when missing or invalid (stored as NULL).
+    published_text = snippet.get("publishedAt")
+    published_at = parse_youtube_timestamp(published_text)
+    if published_text is not None and published_at is None:
+        logger.warning(
+            "YouTube video %s has an invalid publishedAt value; "
+            "its publication date is stored as NULL.", video_id
+        )
+
     return {
         "video_id": video_id,
         "title": snippet["title"],
-        "channel_name": snippet["channelTitle"]
+        "channel_name": snippet["channelTitle"],
+        "published_at": published_at
     }
 
 

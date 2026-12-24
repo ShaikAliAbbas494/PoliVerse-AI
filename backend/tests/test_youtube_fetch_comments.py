@@ -34,7 +34,7 @@ from datetime import datetime
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -176,16 +176,43 @@ def stubbed_router_app(fakes, Session):
             routers_package.youtube_router = saved_attr
 
 
+YOUTUBE_TABLES = [models.Video.__table__, models.Comment.__table__,
+                  models.YouTubeJob.__table__, models.Sentiment.__table__]
+
+
+def make_sqlite_engine():
+    """In-memory SQLite with working SAVEPOINTs (crud.py uses them) and
+    foreign keys on. pysqlite's own transaction handling breaks
+    SAVEPOINT, so it is switched off and BEGIN is emitted explicitly
+    (same recipe as test_news_api.make_engine)."""
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+    @event.listens_for(engine, "connect")
+    def _connect(dbapi_connection, _record):
+        dbapi_connection.isolation_level = None
+        dbapi_connection.execute("PRAGMA foreign_keys = ON")
+
+    @event.listens_for(engine, "begin")
+    def _begin(connection):
+        connection.exec_driver_sql("BEGIN")
+
+    models.Base.metadata.create_all(engine, tables=YOUTUBE_TABLES)
+    return engine
+
+
+def app_sessionmaker(engine):
+    """Same session settings as app/database.py (autoflush off)."""
+    return sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
 @pytest.fixture
 def api():
     fakes = Fakes()
     fakes.comments = sqlite_storable(fakes.comments)       # SQLite cannot store the text form
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    youtube_tables = [models.Video.__table__, models.Comment.__table__,
-                      models.YouTubeJob.__table__, models.Sentiment.__table__]
-    models.Base.metadata.create_all(engine, tables=youtube_tables)
+    engine = make_sqlite_engine()
     try:
-        with stubbed_router_app(fakes, sessionmaker(bind=engine)) as harness:
+        with stubbed_router_app(fakes, app_sessionmaker(engine)) as harness:
+            harness.engine = engine
             yield harness
     finally:
         engine.dispose()

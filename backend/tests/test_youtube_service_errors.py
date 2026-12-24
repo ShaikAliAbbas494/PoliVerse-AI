@@ -23,6 +23,7 @@ import logging
 import ssl
 import sys
 import types
+from datetime import datetime
 from pathlib import Path
 
 import httplib2
@@ -170,8 +171,11 @@ def service_with(monkeypatch, responses, **kwargs):
     return load_service(monkeypatch, client, **kwargs), client
 
 
-def video_page(title="Assembly debate"):
-    return json.dumps({"items": [{"snippet": {"title": title, "channelTitle": "Civic Channel"}}]}).encode()
+def video_page(title="Assembly debate", published_at="2026-12-10T08:30:00Z"):
+    snippet = {"title": title, "channelTitle": "Civic Channel"}
+    if published_at is not None:
+        snippet["publishedAt"] = published_at
+    return json.dumps({"items": [{"snippet": snippet}]}).encode()
 
 
 def comments_page(n, next_token=None):
@@ -385,7 +389,8 @@ def test_successful_requests_keep_their_parameters_and_results(monkeypatch):
     service, client = service_with(monkeypatch, [
         (200, video_page()), (200, comments_page(1, "page-2")), (200, comments_page(2))])
     assert service.get_video_details(VIDEO_ID) == {
-        "video_id": VIDEO_ID, "title": "Assembly debate", "channel_name": "Civic Channel"}
+        "video_id": VIDEO_ID, "title": "Assembly debate", "channel_name": "Civic Channel",
+        "published_at": datetime(2026, 12, 10, 8, 30, 0)}          # naive UTC (Phase 2)
     comments = service.get_video_comments(VIDEO_ID)
     assert [c["comment_id"] for c in comments] == ["yt-1", "yt-2"]
     assert comments[0] == {"comment_id": "yt-1", "author": "user1", "comment": "comment 1",
@@ -396,6 +401,28 @@ def test_successful_requests_keep_their_parameters_and_results(monkeypatch):
                for u in uris[1:])
     assert "pageToken=page-2" in uris[2]
     assert service.NUM_RETRIES == 3
+
+
+@pytest.mark.parametrize("published, expected", [
+    ("2026-12-10T08:30:00Z", datetime(2026, 12, 10, 8, 30, 0)),
+    ("2026-12-10T14:00:00+05:30", datetime(2026, 12, 10, 8, 30, 0)),     # converted to UTC
+    (None, None),                                                         # missing
+])
+def test_video_details_carry_naive_utc_published_at(monkeypatch, caplog, published, expected):
+    service, _ = service_with(monkeypatch, [(200, video_page(published_at=published))])
+    details = service.get_video_details(VIDEO_ID)
+    assert details["published_at"] == expected
+    assert details["published_at"] is None or details["published_at"].tzinfo is None
+    assert "invalid publishedAt" not in caplog.text
+
+
+def test_invalid_video_published_at_becomes_none_and_is_logged_without_the_value(monkeypatch, caplog):
+    service, _ = service_with(monkeypatch, [(200, video_page(published_at="13/45/2026 garbage"))])
+    details = service.get_video_details(VIDEO_ID)
+    assert details["published_at"] is None
+    assert details["title"] == "Assembly debate"                         # the rest is unaffected
+    assert "invalid publishedAt" in caplog.text
+    assert "garbage" not in caplog.text                                  # the value is not logged
 
 
 def test_execute_passes_num_retries(monkeypatch):
