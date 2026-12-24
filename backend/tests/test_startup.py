@@ -55,6 +55,9 @@ discovery = types.ModuleType("googleapiclient.discovery")
 discovery.build = lambda *a, **k: object()
 sys.modules.setdefault("googleapiclient", types.ModuleType("googleapiclient"))
 sys.modules["googleapiclient.discovery"] = discovery
+errors = types.ModuleType("googleapiclient.errors")
+errors.HttpError = type("HttpError", (Exception,), {})
+sys.modules["googleapiclient.errors"] = errors
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.sql.schema import MetaData

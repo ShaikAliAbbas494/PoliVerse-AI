@@ -101,13 +101,19 @@ class Fakes:
         self.stance_calls = []
         self.video = {"video_id": VIDEO_ID, "title": "Assembly debate", "channel_name": "Civic Channel"}
         self.comments = youtube_comments()
+        self.details_error = None       # exception raised by get_video_details, if set
+        self.comments_error = None      # exception raised by get_video_comments, if set
 
     def get_video_details(self, video_id):
         self.details_calls.append(video_id)
+        if self.details_error is not None:
+            raise self.details_error
         return self.video
 
     def get_video_comments(self, video_id, max_comments=3000):
         self.comments_calls.append(video_id)
+        if self.comments_error is not None:
+            raise self.comments_error
         return list(self.comments)
 
     def analyze_sentiment(self, text):
@@ -341,6 +347,130 @@ def test_unknown_video_answers_404_and_stores_nothing(api):
     assert counts(api.Session) == (0, 0, 0)
 
 
+# -----------------------------------------
+# YOUTUBE FAILURES (app/services/youtube_errors.py)
+# -----------------------------------------
+# The service raises YouTubeServiceError subclasses; the router answers
+# with their status, fixed message and Retry-After, and stores nothing.
+
+def youtube_failure_cases():
+    from app.services import youtube_errors as e
+    return [
+        # (error class, HTTP status, detail, Retry-After)
+        (e.YouTubeNotConfigured, 503,
+         "YouTube analysis is not configured on the server. Please contact the administrator.", None),
+        (e.YouTubeAuthFailed, 503,
+         "The server's YouTube API key was rejected. Please contact the administrator.", None),
+        (e.YouTubeQuotaExceeded, 503,
+         "The daily YouTube API quota has been used up. Please try again after it resets "
+         "(midnight Pacific Time).", None),
+        (e.YouTubeRateLimited, 503,
+         "YouTube is limiting requests right now. Please try again in a minute.", "60"),
+        (e.YouTubeCommentsDisabled, 422,
+         "Comments are disabled for this video, so it cannot be analysed.", None),
+        (e.YouTubeCommentsForbidden, 422,
+         "YouTube did not allow access to this video's comments. The video may be private or restricted.",
+         None),
+        (e.YouTubeVideoNotFound, 404, "Video not found", None),
+        (e.YouTubeUnavailable, 503,
+         "YouTube is temporarily unavailable. Please try again in a few minutes.", "60"),
+        (e.YouTubeTimeout, 504, "YouTube did not respond in time. Please try again.", None),
+        (e.YouTubeConnectionFailed, 503, "The server could not reach YouTube. Please try again later.", None),
+        (e.YouTubeUpstreamError, 502, "YouTube returned an unexpected error. Please try again later.", None),
+    ]
+
+
+FAILURE_CASES = youtube_failure_cases()
+FAILURE_IDS = [case[0].__name__ for case in FAILURE_CASES]
+
+
+def assert_failure_response(response, status, detail, retry_after):
+    assert response["status"] == status, response["json"]
+    assert response["json"] == {"detail": detail}                  # exactly the fixed text
+    assert response["headers"].get("retry-after") == retry_after
+    assert response["headers"]["content-type"] == "application/json"
+
+
+@pytest.mark.parametrize("error_class, status, detail, retry_after", FAILURE_CASES, ids=FAILURE_IDS)
+def test_youtube_failure_while_fetching_video_details(api, error_class, status, detail, retry_after):
+    api.fakes.details_error = error_class(upstream_status=403, reasons=["someReason"])
+    response = api.post({"url": URL, "target": "KCR"})
+    assert_failure_response(response, status, detail, retry_after)
+    assert api.fakes.details_calls == [VIDEO_ID]
+    assert api.fakes.comments_calls == []                          # stopped at the first failure
+    assert api.fakes.sentiment_calls == [] and api.fakes.stance_calls == []
+    assert counts(api.Session) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("error_class, status, detail, retry_after", FAILURE_CASES, ids=FAILURE_IDS)
+def test_youtube_failure_while_fetching_comments_stores_nothing(api, error_class, status, detail, retry_after):
+    api.fakes.comments_error = error_class(upstream_status=403, reasons=["someReason"])
+    response = api.post({"url": URL, "target": "KCR"})
+    assert_failure_response(response, status, detail, retry_after)
+    assert api.fakes.details_calls == [VIDEO_ID] and api.fakes.comments_calls == [VIDEO_ID]
+    assert api.fakes.sentiment_calls == [] and api.fakes.stance_calls == []
+    # Comments are fetched before the video is saved: not even the video row exists.
+    assert counts(api.Session) == (0, 0, 0)
+
+
+def test_comment_failure_keeps_earlier_stored_analysis_untouched(api):
+    from app.services.youtube_errors import YouTubeQuotaExceeded
+    first = api.post({"url": URL, "target": "KCR"})
+    assert first["status"] == 200
+    api.fakes.comments_error = YouTubeQuotaExceeded()
+    second = api.post({"url": URL, "target": "BJP"})
+    assert second["status"] == 503
+    assert counts(api.Session) == (1, 6, 6)                        # nothing added, nothing removed
+    api.fakes.comments_error = None
+    third = api.post({"url": URL, "target": "KCR"})                # recovers; reuses the stored rows
+    assert third["status"] == 200
+    assert third["json"]["existing_comments"] == 6
+    assert third["json"]["video"]["id"] == first["json"]["video"]["id"]
+
+
+def test_failure_responses_expose_no_upstream_details(api):
+    from app.services.youtube_errors import YouTubeAuthFailed, YouTubeUpstreamError
+    secret = "TEST-ONLY-FAKE-YOUTUBE-KEY-0001"         # not a real key
+    for error in (YouTubeAuthFailed(upstream_status=400, reasons=["API_KEY_INVALID", secret]),
+                  YouTubeUpstreamError(upstream_status=400, reasons=["badRequest"])):
+        api.fakes.comments_error = error
+        response = api.post({"url": URL, "target": "KCR"})
+        raw = response["body"].decode()
+        for leaked in (secret, "API_KEY_INVALID", "badRequest", "googleapis", "key=", "400"):
+            assert leaked not in raw, leaked
+        assert set(response["json"]) == {"detail"}
+
+
+def test_unexpected_errors_are_not_turned_into_youtube_errors(api):
+    # A bug (anything that is not a YouTubeServiceError) is not caught by
+    # the router: Starlette answers 500 and the exception propagates.
+    api.fakes.comments_error = RuntimeError("programming bug")
+    with pytest.raises(RuntimeError, match="programming bug"):
+        api.post({"url": URL, "target": "KCR"})
+    assert counts(api.Session) == (0, 0, 0)
+
+
+def test_router_http_error_has_no_exception_context(api):
+    from fastapi import HTTPException
+    from app.services.youtube_errors import YouTubeQuotaExceeded
+    router_module = sys.modules[ROUTER_MODULE]
+
+    def failing(video_id):
+        raise YouTubeQuotaExceeded(upstream_status=403, reasons=["quotaExceeded"])
+
+    with pytest.raises(HTTPException) as caught:
+        router_module.call_youtube(failing, VIDEO_ID)
+    assert caught.value.status_code == 503
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None                        # raised outside the except block
+
+
+def test_router_passes_successful_results_through_unchanged(api):
+    router_module = sys.modules[ROUTER_MODULE]
+    sentinel = object()
+    assert router_module.call_youtube(lambda video_id: sentinel, VIDEO_ID) is sentinel
+
+
 def test_stubs_are_removed_after_each_test(api):
     # During the test the router is bound to the stubs ...
     assert sys.modules["app.services.sentiment_service"].analyze_sentiment == api.fakes.analyze_sentiment
@@ -402,7 +532,9 @@ class FakeYouTubeClient:
         return self.page
 
 
-def test_real_service_passes_youtube_published_at_text_through_unchanged():
+def test_real_service_passes_youtube_published_at_text_through_unchanged(monkeypatch):
+    # The real service checks the key before building its (here fake) client.
+    monkeypatch.setenv("YOUTUBE_API_KEY", "test-key-not-real")
     page = {"items": [{"snippet": {"topLevelComment": {"id": "yt-1", "snippet": {
         "authorDisplayName": "user1", "textDisplay": "KCR did great work for Telangana",
         "likeCount": 3, "publishedAt": PUBLISHED}}}}]}

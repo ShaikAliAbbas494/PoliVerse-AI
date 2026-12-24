@@ -10,6 +10,10 @@ from app.services.youtube_service import (
     get_video_details
 )
 
+from app.services.youtube_errors import (
+    YouTubeServiceError
+)
+
 from app.services.preprocessing_service import (
     preprocess_comment
 )
@@ -60,6 +64,29 @@ def is_target_mentioned(
 ) -> bool:
 
     return mentions_target(text, target)
+
+
+# =========================================================
+# YOUTUBE CALLS
+# =========================================================
+# Known YouTube failures (app/services/youtube_errors.py) become an
+# HTTP error with a fixed, safe message. Only YouTubeServiceError is
+# caught: any other exception is a bug and stays a 500. The
+# HTTPException is raised after the except block, so it carries no
+# exception context.
+
+def call_youtube(service_function, video_id):
+
+    try:
+        return service_function(video_id)
+    except YouTubeServiceError as error:
+        failure = error
+
+    raise HTTPException(
+        status_code=failure.status_code,
+        detail=failure.public_message,
+        headers=failure.headers
+    )
 
 
 # =========================================================
@@ -115,7 +142,7 @@ def fetch_comments(
     # 3. GET VIDEO DETAILS
     # =====================================================
 
-    video = get_video_details(video_id)
+    video = call_youtube(get_video_details, video_id)
 
     if not video:
         raise HTTPException(
@@ -125,7 +152,16 @@ def fetch_comments(
 
 
     # =====================================================
-    # 4. SAVE / GET VIDEO
+    # 4. FETCH COMMENTS
+    # =====================================================
+    # Fetched before anything is stored: when YouTube fails
+    # (comments disabled, quota, network), nothing is written.
+
+    comments = call_youtube(get_video_comments, video_id)
+
+
+    # =====================================================
+    # 5. SAVE / GET VIDEO
     # =====================================================
 
     saved_video = create_video(
@@ -134,13 +170,6 @@ def fetch_comments(
         title=video["title"],
         channel_name=video["channel_name"]
     )
-
-
-    # =====================================================
-    # 5. FETCH COMMENTS
-    # =====================================================
-
-    comments = get_video_comments(video_id)
 
     analyzed_comments = []
 

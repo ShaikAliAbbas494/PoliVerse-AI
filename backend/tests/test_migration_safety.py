@@ -1163,6 +1163,9 @@ discovery = types.ModuleType("googleapiclient.discovery")
 discovery.build = lambda *a, **k: object()
 sys.modules.setdefault("googleapiclient", types.ModuleType("googleapiclient"))
 sys.modules["googleapiclient.discovery"] = discovery
+errors = types.ModuleType("googleapiclient.errors")
+errors.HttpError = type("HttpError", (Exception,), {})
+sys.modules["googleapiclient.errors"] = errors
 
 # create_all is recorded, never executed.
 from sqlalchemy.sql.schema import MetaData
