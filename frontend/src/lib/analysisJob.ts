@@ -310,18 +310,29 @@ export async function followAnalysisJob<Result>({
     onUpdate?.(job);
 
     if (job.status === "completed") {
-      try {
-        const result = (await client.get(`${path}/result`)).data as Result;
-        return isCancelled() ? { kind: "cancelled" } : { kind: "completed", result, job };
-      } catch (error) {
-        if (isCancelled()) {
-          break;
+      // The result is kept on the server, so a failed request is
+      // retried with the same budget as status polling; 404 (expired
+      // or restarted) ends at once.
+      let resultFailures = 0;
+      while (!isCancelled()) {
+        try {
+          const result = (await client.get(`${path}/result`)).data as Result;
+          return isCancelled() ? { kind: "cancelled" } : { kind: "completed", result, job };
+        } catch (error) {
+          if (isCancelled()) {
+            break;
+          }
+          if (httpStatusOf(error) === 404) {
+            return { kind: "lost", message: JOB_LOST_MESSAGE };
+          }
+          resultFailures += 1;
+          if (resultFailures >= MAX_POLL_FAILURES) {
+            return { kind: "unreachable", message: SERVER_UNREACHABLE_MESSAGE };
+          }
+          await sleep(pollDelayMs(attempt++));
         }
-        if (httpStatusOf(error) === 404) {
-          return { kind: "lost", message: JOB_LOST_MESSAGE };
-        }
-        return { kind: "unreachable", message: SERVER_UNREACHABLE_MESSAGE };
       }
+      return { kind: "cancelled" };
     }
     if (isFinalStatus(job.status)) {
       return { kind: "failed", message: jobFailureMessage(job), job };

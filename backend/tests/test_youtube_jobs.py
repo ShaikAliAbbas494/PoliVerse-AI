@@ -320,8 +320,24 @@ YOUTUBE_ERRORS = [
     (E.YouTubeVideoNotFound(upstream_status=404), "video_not_found"),
     (E.YouTubeUnavailable(upstream_status=503), "youtube_unavailable"),
     (E.YouTubeTimeout(transport_error="TimeoutError"), "youtube_timeout"),
+    (E.YouTubeConnectionFailed(transport_error="OSError"), "youtube_connection_failed"),
+    (E.YouTubeUpstreamError(upstream_status=500), "youtube_error"),
     (E.YouTubeServiceError(upstream_status=500), "youtube_error"),
 ]
+
+
+def test_every_youtube_error_class_has_its_own_entry():
+    # A new subclass must be added to YOUTUBE_ERROR_CODES explicitly,
+    # rather than silently falling back to the base class's code.
+    import inspect
+    from app.services.youtube_jobs import YOUTUBE_ERROR_CODES
+    classes = {cls for _, cls in inspect.getmembers(E, inspect.isclass)
+               if issubclass(cls, E.YouTubeServiceError) and cls.__module__ == E.__name__}
+    listed = [cls for cls, _ in YOUTUBE_ERROR_CODES]
+    assert set(listed) == classes
+    assert listed[-1] is E.YouTubeServiceError                 # the fallback comes last
+    for position, cls in enumerate(listed):                    # no entry hidden by an earlier one
+        assert not any(issubclass(cls, earlier) for earlier in listed[:position])
 
 
 @pytest.mark.parametrize("error, code", YOUTUBE_ERRORS, ids=[c for _, c in YOUTUBE_ERRORS])
@@ -1113,15 +1129,105 @@ def test_worker_ended_by_system_exit_is_replaced_by_the_next_submission(caplog):
     manager = JobManager(stop_poll_seconds=0.01)
     try:
         first, _ = submit(manager, key="a", runner=lambda progress: (_ for _ in ()).throw(SystemExit(0)))
-        wait_until(lambda: manager.status(first["job_id"])["status"] == FAILED)
         old_worker = manager._thread
+        wait_until(lambda: manager.status(first["job_id"])["status"] == FAILED)
         old_worker.join(WAIT)
         assert not old_worker.is_alive()                        # SystemExit ended that thread
+        assert manager._thread is None                          # nothing queued: no new worker yet
         assert any("worker stopped after SystemExit" in r.getMessage() for r in caplog.records)
         second, _ = submit(manager, key="b")
         wait_until(lambda: manager.status(second["job_id"])["status"] == COMPLETED)
         assert manager._thread is not old_worker
     finally:
+        assert manager.shutdown(wait_seconds=WAIT) is True
+
+
+def live_workers(ignore=()):
+    """Worker threads alive now, other than those in ignore (for
+    example workers of other tests' managers)."""
+    return [t for t in threading.enumerate()
+            if t.name == "youtube-analysis-worker" and t.is_alive() and t not in ignore]
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
+def test_jobs_queued_behind_a_system_exit_run_without_a_new_submission():
+    others = set(live_workers())
+    manager = JobManager(stop_poll_seconds=0.01)
+    started, release, order = threading.Event(), threading.Event(), []
+
+    def exiting(progress):
+        started.set()
+        assert release.wait(WAIT)
+        raise SystemExit(0)
+
+    def recording(name):
+        def runner(progress):
+            order.append(name)
+            return {}
+        return runner
+
+    try:
+        first, _ = submit(manager, key="a", runner=exiting)
+        assert started.wait(WAIT)
+        old_worker = manager._thread
+        second, _ = submit(manager, key="b", runner=recording("b"))
+        third, _ = submit(manager, key="c", runner=recording("c"))
+        release.set()                                           # no submission after this point
+        wait_until(lambda: manager.status(third["job_id"])["status"] == COMPLETED)
+        assert manager.status(first["job_id"])["status"] == FAILED
+        assert manager.status(second["job_id"])["status"] == COMPLETED
+        assert order == ["b", "c"]                              # queue order kept
+        old_worker.join(WAIT)
+        assert not old_worker.is_alive()
+        assert manager._thread is not old_worker and manager._thread.is_alive()
+        assert live_workers(others) == [manager._thread]        # exactly one worker
+    finally:
+        assert manager.shutdown(wait_seconds=WAIT) is True
+
+
+def test_duplicate_submission_starts_a_missing_worker():
+    others = set(live_workers())
+    manager = JobManager(stop_poll_seconds=0.01)
+    real_start = manager.start
+    manager.start = lambda: None                                # the worker is missing
+    try:
+        queued, created = submit(manager, key="k")
+        assert created is True and manager._thread is None
+        manager.start = real_start
+        duplicate, created = submit(manager, key="k")           # same key: a duplicate
+        assert created is False and duplicate["job_id"] == queued["job_id"]
+        wait_until(lambda: manager.status(queued["job_id"])["status"] == COMPLETED)
+        assert len(manager._jobs) == 1                          # no second job was created
+        worker = manager._thread
+        for _ in range(3):                                      # more duplicates: no more workers
+            submit(manager, key="k")
+        assert manager._thread is worker and live_workers(others) == [worker]
+    finally:
+        manager.start = real_start
+        assert manager.shutdown(wait_seconds=WAIT) is True
+
+
+def test_duplicate_submission_while_running_keeps_one_worker():
+    others = set(live_workers())
+    manager = JobManager(stop_poll_seconds=0.01)
+    started, release = threading.Event(), threading.Event()
+
+    def blocking(progress):
+        started.set()
+        assert release.wait(WAIT)
+        return {}
+
+    try:
+        job, _ = submit(manager, key="k", runner=blocking)
+        assert started.wait(WAIT)
+        worker = manager._thread
+        duplicate, created = submit(manager, key="k")
+        assert created is False and duplicate["job_id"] == job["job_id"]
+        assert manager._thread is worker and live_workers(others) == [worker]
+        release.set()
+        wait_until(lambda: manager.status(job["job_id"])["status"] == COMPLETED)
+    finally:
+        release.set()
         assert manager.shutdown(wait_seconds=WAIT) is True
 
 

@@ -364,6 +364,50 @@ def test_unexpected_response_shape_is_not_hidden(monkeypatch):
         service.get_video_details(VIDEO_ID)
 
 
+NETWORK_ERRNOS = ["ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN", "ENETRESET", "EADDRNOTAVAIL"]
+
+
+@pytest.mark.parametrize("name", NETWORK_ERRNOS)
+def test_network_os_errors_become_connection_failures(monkeypatch, caplog, name):
+    # Plain OSErrors (not ConnectionError): googleapiclient re-raises
+    # them without retrying.
+    exception = OSError(getattr(errno, name), "network problem")
+    assert type(exception) is OSError
+    client = FakeYouTube([])
+    client.http = RaisingHttp(exception)
+    service = load_service(monkeypatch, client)
+    with pytest.raises(e.YouTubeConnectionFailed) as caught:
+        service.get_video_comments(VIDEO_ID)
+    assert caught.value.transport_error == "OSError"
+    assert caught.value.__context__ is None and caught.value.__cause__ is None
+    assert client.attempts == 1
+    assert_no_secret(caught.value, caplog)
+
+
+@pytest.mark.parametrize("exception", [
+    FileNotFoundError(errno.ENOENT, "no such file"),
+    IsADirectoryError(errno.EISDIR, "is a directory"),
+    OSError(errno.EBADF, "bad file descriptor"),
+    OSError(errno.EINVAL, "invalid argument"),
+    OSError(errno.ENOSPC, "no space left"),
+    OSError("no errno at all"),
+], ids=lambda error: errno.errorcode.get(error.errno, "no-errno"))
+def test_other_os_errors_are_not_classified_as_network_failures(monkeypatch, exception):
+    client = FakeYouTube([])
+    client.http = RaisingHttp(exception)
+    service = load_service(monkeypatch, client)
+    with pytest.raises(OSError) as caught:
+        service.get_video_details(VIDEO_ID)
+    assert caught.value is exception
+
+
+def test_os_error_mapping_keeps_the_more_specific_cases():
+    import app.services.youtube_service as module
+    assert not module.is_network_os_error(TimeoutError(errno.ETIMEDOUT, "timed out"))
+    assert not module.is_network_os_error(PermissionError(errno.EACCES, "denied"))
+    assert module.is_network_os_error(OSError(errno.ENETUNREACH, "unreachable"))
+
+
 def test_non_network_os_errors_are_not_hidden(monkeypatch):
     # The library re-raises OSErrors it does not consider transient; so do we.
     client = FakeYouTube([])

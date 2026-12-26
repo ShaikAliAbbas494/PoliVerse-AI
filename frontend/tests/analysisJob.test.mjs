@@ -407,3 +407,76 @@ test("submitted job responses: job ID checked, target falls back to the request'
     assert.equal(submittedJobToFollow(data, "KCR"), null);
   }
 });
+
+/* ---------------- result request retries ---------------- */
+
+/** Client whose status says completed; result requests follow the script. */
+function resultClient(script) {
+  const calls = [];
+  let n = 0;
+  return {
+    calls,
+    get: async (url) => {
+      calls.push(url);
+      if (!url.endsWith("/result")) {
+        return { data: job({ status: "completed" }) };
+      }
+      const step = script[Math.min(n++, script.length - 1)];
+      if (step instanceof Error || (typeof step === "object" && step !== null && "response" in step)) {
+        throw step;                                     // a network error or an HTTP error (httpError)
+      }
+      return { data: step };
+    },
+  };
+}
+
+function followResult(client, extra = {}) {
+  const sleeps = [];
+  return {
+    sleeps,
+    promise: followAnalysisJob({
+      client, jobId: JOB_ID, isCancelled: () => false, onUpdate: () => {},
+      sleep: async (ms) => { sleeps.push(ms); }, ...extra,
+    }),
+  };
+}
+
+const RESULT_URL = `/youtube/jobs/${JOB_ID}/result`;
+
+test("a failed result request is retried and the second one succeeds", async () => {
+  const client = resultClient([new Error("Network Error"), { total_comments: 7 }]);
+  const { promise, sleeps } = followResult(client);
+  const outcome = await promise;
+  assert.equal(outcome.kind, "completed");
+  assert.deepEqual(outcome.result, { total_comments: 7 });
+  assert.deepEqual(client.calls, [`/youtube/jobs/${JOB_ID}`, RESULT_URL, RESULT_URL]);
+  assert.equal(sleeps.length, 1);                        // waited before retrying
+});
+
+test("result requests give up after the same failure budget as status polling", async () => {
+  const client = resultClient([httpError(502, "Bad Gateway")]);
+  const { promise, sleeps } = followResult(client);
+  assert.deepEqual(await promise, { kind: "unreachable", message: SERVER_UNREACHABLE_MESSAGE });
+  assert.equal(client.calls.filter((url) => url === RESULT_URL).length, MAX_POLL_FAILURES);
+  assert.equal(sleeps.length, MAX_POLL_FAILURES - 1);
+});
+
+test("a 404 result request ends at once, even after a transient failure", async () => {
+  for (const script of [[httpError(404, "Job not found")], [new Error("Network Error"), httpError(404, "Job not found")]]) {
+    const client = resultClient(script);
+    const { promise } = followResult(client);
+    assert.deepEqual(await promise, { kind: "lost", message: JOB_LOST_MESSAGE });
+    assert.equal(client.calls.filter((url) => url === RESULT_URL).length, script.length);
+  }
+});
+
+test("cancelling while a result request is retried stops without updates", async () => {
+  let cancelled = false;
+  const client = resultClient([new Error("Network Error"), { total_comments: 1 }]);
+  const { promise } = followResult(client, {
+    isCancelled: () => cancelled,
+    sleep: async () => { cancelled = true; },            // the component unmounts while waiting
+  });
+  assert.deepEqual(await promise, { kind: "cancelled" });
+  assert.equal(client.calls.filter((url) => url === RESULT_URL).length, 1);
+});

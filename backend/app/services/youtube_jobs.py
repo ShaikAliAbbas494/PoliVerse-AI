@@ -38,7 +38,9 @@ Rules:
 * A job never stays "running" after its worker is done with it: even a
   BaseException that is not an Exception gives it a final "failed"
   state (generic message). SystemExit or KeyboardInterrupt then ends
-  the worker thread; the next submission starts a new one.
+  that worker thread; a new worker starts at once if jobs are still
+  queued (otherwise at the next submission, duplicate or not). There is
+  never more than one worker taking jobs.
 """
 
 import logging
@@ -56,6 +58,7 @@ from app.services.youtube_analysis import (
 from app.services.youtube_errors import (
     YouTubeAuthFailed,
     YouTubeCommentsDisabled,
+    YouTubeConnectionFailed,
     YouTubeCommentsForbidden,
     YouTubeNotConfigured,
     YouTubeQuotaExceeded,
@@ -63,6 +66,7 @@ from app.services.youtube_errors import (
     YouTubeServiceError,
     YouTubeTimeout,
     YouTubeUnavailable,
+    YouTubeUpstreamError,
     YouTubeVideoNotFound
 )
 
@@ -110,6 +114,10 @@ YOUTUBE_ERROR_CODES = (
     (YouTubeVideoNotFound, "video_not_found"),
     (YouTubeUnavailable, "youtube_unavailable"),
     (YouTubeTimeout, "youtube_timeout"),
+    (YouTubeConnectionFailed, "youtube_connection_failed"),
+    # Any other YouTube error (unexpected status or reason): the generic
+    # code, the same as the base class below.
+    (YouTubeUpstreamError, "youtube_error"),
     (YouTubeServiceError, "youtube_error"),
 )
 
@@ -288,9 +296,12 @@ class JobManager:
             if self._stopping:
                 raise JobsUnavailable()
             if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(
-                    target=self._worker_loop, name="youtube-analysis-worker", daemon=True)
-                self._thread.start()
+                self._start_thread_locked()
+
+    def _start_thread_locked(self):
+        self._thread = threading.Thread(
+            target=self._worker_loop, name="youtube-analysis-worker", daemon=True)
+        self._thread.start()
 
     def shutdown(self, wait_seconds=SHUTDOWN_WAIT_SECONDS) -> bool:
         """Stop accepting jobs, interrupt queued ones, stop the running
@@ -326,22 +337,26 @@ class JobManager:
                 raise JobsUnavailable()
             now = self._clock()
             self._evict_locked(now, make_room=True)
-            for job in self._jobs.values():
-                if job.key == key and job.status in ACTIVE:
-                    return self._snapshot_locked(job), False
-            if len(self._queue) >= self.queue_limit or len(self._jobs) >= self.max_jobs:
-                raise QueueFull()
-            job = _Job(uuid.uuid4().hex, video_id, target, key, runner, now)
-            self._jobs[job.id] = job
-            self._queue.append(job)
-            self._lock.notify_all()
-            snapshot = self._snapshot_locked(job)
+            duplicate = next((job for job in self._jobs.values()
+                              if job.key == key and job.status in ACTIVE), None)
+            if duplicate is not None:
+                snapshot, created = self._snapshot_locked(duplicate), False
+            else:
+                if len(self._queue) >= self.queue_limit or len(self._jobs) >= self.max_jobs:
+                    raise QueueFull()
+                job = _Job(uuid.uuid4().hex, video_id, target, key, runner, now)
+                self._jobs[job.id] = job
+                self._queue.append(job)
+                self._lock.notify_all()
+                snapshot, created = self._snapshot_locked(job), True
+        # Also for a duplicate: a queued job must never be left without a
+        # worker. start() does nothing while a worker is running.
         if self._autostart:
             try:
                 self.start()
             except JobsUnavailable:
                 pass                    # shut down meanwhile: the job is already interrupted
-        return snapshot, True
+        return snapshot, created
 
     def status(self, job_id):
         """Status snapshot, or None for an unknown or removed job."""
@@ -386,8 +401,15 @@ class JobManager:
                 self._run(job)
             except (KeyboardInterrupt, SystemExit) as stop:
                 # The job is already recorded as failed. End this thread
-                # cleanly; the next submission starts a new worker.
+                # cleanly. It takes no more jobs from here on: under the
+                # lock it stops being the worker, and jobs still queued
+                # get a new worker at once.
                 logger.warning("The YouTube analysis worker stopped after %s", type(stop).__name__)
+                with self._lock:
+                    if self._thread is threading.current_thread():
+                        self._thread = None
+                        if self._queue and not self._stopping:
+                            self._start_thread_locked()
                 return
 
     def _start_locked(self, job):

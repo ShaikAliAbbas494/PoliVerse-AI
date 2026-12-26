@@ -1,3 +1,4 @@
+import errno
 import logging
 import os
 import re
@@ -149,6 +150,23 @@ def _client():
 # operation, the video ID, the upstream status and the filtered reason
 # codes.
 
+# Network failures that Python raises as a plain OSError, not as a
+# ConnectionError subclass ("network is unreachable", "no route to
+# host", ...). Matched by name as googleapiclient does, because the
+# numbers differ by platform (Windows uses the WSAE... codes). Any other
+# OSError (a file, permission or programming problem) is not a network
+# failure and propagates unchanged.
+NETWORK_ERRNO_NAMES = frozenset({
+    "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN", "ENETRESET", "EADDRNOTAVAIL",
+    "WSAENETUNREACH", "WSAEHOSTUNREACH", "WSAENETDOWN", "WSAEHOSTDOWN", "WSAENETRESET",
+    "WSAEADDRNOTAVAIL",
+})
+
+
+def is_network_os_error(error: OSError) -> bool:
+    return errno.errorcode.get(error.errno) in NETWORK_ERRNO_NAMES
+
+
 def _execute(request, operation, video_id):
     failure = None
     try:
@@ -166,6 +184,11 @@ def _execute(request, operation, video_id):
         failure = YouTubeTimeout()
     except (ConnectionError, ssl.SSLError, socket.gaierror,
             httplib2.ServerNotFoundError) as error:
+        failure = YouTubeConnectionFailed(transport_error=type(error).__name__)
+    except OSError as error:
+        # After the more specific cases above (TimeoutError included).
+        if not is_network_os_error(error):
+            raise
         failure = YouTubeConnectionFailed(transport_error=type(error).__name__)
 
     _log_failure(failure, operation, video_id)
