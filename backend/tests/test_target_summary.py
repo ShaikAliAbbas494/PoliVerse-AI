@@ -112,14 +112,29 @@ class CurrentVideoOnly(unittest.TestCase):
 
     def test_fetch_comments_returns_video_summary(self):
         # Checked from source so the test does not load the ML model.
-        path = os.path.join(BACKEND, "app", "routers", "youtube_router.py")
+        # The analysis moved from the router's fetch_comments to the
+        # shared app/services/youtube_analysis.py (Phase 3); the router
+        # must still call it.
+        router_path = os.path.join(BACKEND, "app", "routers", "youtube_router.py")
+        with open(router_path, encoding="utf-8") as f:
+            router_tree = ast.parse(f.read())
+        fetch_comments = next(
+            n for n in router_tree.body
+            if isinstance(n, ast.FunctionDef) and n.name == "fetch_comments"
+        )
+        self.assertIn("run_comment_analysis", {
+            n.func.id for n in ast.walk(fetch_comments)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+        })
+
+        path = os.path.join(BACKEND, "app", "services", "youtube_analysis.py")
         with open(path, encoding="utf-8") as f:
             source = f.read()
         tree = ast.parse(source)
 
         func = next(
             n for n in tree.body
-            if isinstance(n, ast.FunctionDef) and n.name == "fetch_comments"
+            if isinstance(n, ast.FunctionDef) and n.name == "run_comment_analysis"
         )
         calls = {
             n.func.id for n in ast.walk(func)

@@ -15,6 +15,7 @@ from app.routers.youtube_router import router as youtube_router
 from app.routers.sentiment_router import router as sentiment_router
 from app.routers.dataset_router import router as dataset_router
 from app.routers.comparison_router import router as comparison_router
+from app.services.youtube_jobs import job_manager as youtube_job_manager
 
 
 # -----------------------------------------
@@ -39,7 +40,15 @@ async def lifespan(app: FastAPI):
         ",".join(status.get("current", ())) or "none",
         ",".join(status.get("head", ())) or "unknown",
     )
+    # Background YouTube analysis jobs (app/services/youtube_jobs.py):
+    # one worker thread. Job state is in memory only and is lost when
+    # the API stops; committed analyses stay in the database.
+    youtube_job_manager.start()
     yield
+    # Queued jobs become "interrupted"; the running job stops before
+    # its next comment and rolls back its uncommitted chunk. Joining
+    # the worker blocks, so it runs off the event loop.
+    await run_in_threadpool(youtube_job_manager.shutdown)
 
 
 # -----------------------------------------

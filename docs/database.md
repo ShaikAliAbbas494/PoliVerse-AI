@@ -58,7 +58,7 @@ hand-written SQL, which is why the baseline migration
 | `videos` | `Video` | Analysed YouTube videos |
 | `comments` | `Comment` | Top-level YouTube comments (link to `videos.id`) |
 | `sentiments` | `Sentiment` | Per-comment analysis for a target: whole-comment sentiment + target-aware stance (link to `comments.id`) |
-| `youtube_jobs` | `YouTubeJob` | Defined but currently unused |
+| `youtube_jobs` | `YouTubeJob` | Defined but currently unused (background analysis jobs keep their state in memory, not in this table) |
 
 ### Known differences between the live database and `models.py`
 

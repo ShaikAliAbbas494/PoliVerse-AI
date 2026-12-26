@@ -110,6 +110,11 @@ leaders and over time.
   distribution covers the comments that mention the target.
 - **Strict target validation** – ambiguous inputs such as "KCR vs Revanth" or
   "BRS KCR" are rejected so that the analysis target is always clear.
+- **Background analysis with progress** – the dashboard submits the
+  analysis as a background job and shows its progress (queue position,
+  comments analysed out of the total). A page reload resumes following the
+  job. Job state is kept in the API's memory only (see
+  [section 12](#12-api-endpoints)).
 - **Per-video target summary** – consistent counts and distributions (comments
   analysed, target mentions, sentiment and stance among those mentions) for the
   video just analysed.
@@ -137,7 +142,7 @@ leaders and over time.
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │  Frontend  (Next.js 16, React 19, TypeScript, Tailwind CSS, Recharts)    │
-│   /          YouTube analysis dashboard ──► POST /youtube/fetch-comments │
+│   /          YouTube analysis dashboard ──► POST /youtube/jobs + polling │
 │   /compare   Leader vs leader view      ──► GET  /compare                │
 │   /news      News page (sample data only, no backend calls)              │
 └───────────────────────────────┬──────────────────────────────────────────┘
@@ -153,6 +158,8 @@ leaders and over time.
 │            sentiment_service (Hugging Face Transformers, RoBERTa)        │
 │            target_matcher + stance_service (rule-based, target-aware)    │
 │            target_summary · comparison_service                           │
+│            youtube_analysis (shared analysis) · youtube_jobs (one        │
+│            background worker thread; job state in memory only)           │
 └───────────────────────────────┬──────────────────────────────────────────┘
                                 │ SQLAlchemy 2 (psycopg 3)
 ┌───────────────────────────────▼──────────────────────────────────────────┐
@@ -162,21 +169,29 @@ leaders and over time.
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Analysis flow for `POST /youtube/fetch-comments`**
+**Analysis flow**
+
+The dashboard submits a background job (`POST /youtube/jobs`) and polls its
+progress; the synchronous `POST /youtube/fetch-comments` remains available
+with an unchanged response. Both run the same analysis
+(`backend/app/services/youtube_analysis.py`):
 
 1. Validate the target (exactly one known leader or party).
-2. Extract the video ID from the YouTube URL.
+2. Extract the video ID from the YouTube URL. For a job, submission ends
+   here and the remaining steps run in the background worker.
 3. Fetch video details from the YouTube Data API.
-4. Save the video, or reuse the stored record.
-5. Fetch the comments.
+4. Fetch the comments (before anything is stored, so a YouTube failure
+   writes nothing).
+5. Save the video, or reuse the stored record.
 6. Process each comment: preprocess and store it; classify sentiment and
    analyse stance for the target, unless a stored result for this comment and
-   target already exists.
+   target already exists. Results are committed every 100 comments.
 7. Select the comments that mention the target.
 8. Compute the sentiment distribution of those comments.
 9. Compute the stance distribution of those comments.
 10. Build the per-video target summary.
-11. Return the response to the dashboard.
+11. Return the response (for a job: the result of
+    `GET /youtube/jobs/{job_id}/result`).
 
 ## 6. Technology stack
 
@@ -293,7 +308,7 @@ safety rules and runbooks are in [`docs/database.md`](docs/database.md).
 | `videos` | Analysed YouTube videos | `youtube_video_id`, `title`, `channel_name`, `published_at`, `created_at` |
 | `comments` | Collected comments | `video_id` → `videos`, `comment_id`, `author_name`, `comment_text`, `language`, `is_emoji_only`, `likes`, `published_at` |
 | `sentiments` | Analysis results per comment and target | `comment_id` → `comments`, `prediction`, `confidence`, `stance_target`, `stance`, `stance_confidence`, `model_name`, `analyzed_at` |
-| `youtube_jobs` | Fetch-job table from the baseline schema (not written by the current endpoints) | `youtube_video_id`, `youtube_url`, `video_title`, `fetch_status`, `comments_fetched`, `started_at`, `completed_at`, `error_message` |
+| `youtube_jobs` | Fetch-job table from the baseline schema (not written by the current endpoints; background analysis jobs keep their state in memory) | `youtube_video_id`, `youtube_url`, `video_title`, `fetch_status`, `comments_fetched`, `started_at`, `completed_at`, `error_message` |
 | `news_articles` | News articles (inactive pipeline) | created by migration `0002_news_tables` |
 | `news_analyses` | News analysis results (inactive pipeline) | created by migration `0002_news_tables` |
 
@@ -415,6 +430,10 @@ python -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1
 - API: <http://127.0.0.1:8000>
 - Interactive documentation (Swagger UI): <http://127.0.0.1:8000/docs>
 - The startup log reports the migration status (e.g. `up_to_date`).
+- Run exactly **one** worker (`--workers 1`) and do not use `--reload`:
+  background analysis jobs and their queue live in the API process's
+  memory, so several processes would each have their own jobs, and a
+  restart loses them (see [section 12](#12-api-endpoints)).
 
 ### 5. Frontend
 
@@ -484,18 +503,43 @@ Endpoints served by the running application (`backend/main.py`):
 | `GET` | `/` | Welcome message and API version |
 | `GET` | `/status` | Service status |
 | `GET` | `/db-test` | Development diagnostic (see note below) |
-| `POST` | `/youtube/fetch-comments` | Fetches, analyses and stores comments for one video and one target; returns totals, target sentiment and stance distributions, the per-video target summary and the comment list |
+| `POST` | `/youtube/fetch-comments` | Fetches, analyses and stores comments for one video and one target; returns totals, target sentiment and stance distributions, the per-video target summary and the comment list (the request waits for the whole analysis) |
+| `POST` | `/youtube/jobs` | Same request body; validates it and queues the analysis as a background job. `202` with the job status (`200` and `"duplicate": true` if the same video and target is already queued or running); `400` as above; `429` with `Retry-After` when 10 jobs are already waiting |
+| `GET` | `/youtube/jobs/{job_id}` | Job status and progress: `status` (`queued`, `running`, `completed`, `failed`, `interrupted`), `stage`, `queue_position`, `total_comments`, `processed_comments`, `saved_comments`, timestamps, and a fixed-text `error`; `404` for an unknown or expired job |
+| `GET` | `/youtube/jobs/{job_id}/result` | For a completed job, exactly the `POST /youtube/fetch-comments` response; `409` while the job is not completed; `404` for an unknown or expired job |
 | `GET` | `/sentiment/summary?target=` | Stored sentiment counts for a target (exact target text, see note below) |
 | `GET` | `/sentiment/stance-summary?target=` | Stored stance counts for a target (exact target text, see note below) |
 | `GET` | `/dataset/export-csv` | CSV export of stored comments with video and sentiment data |
 | `GET` | `/compare?target_a=&target_b=` | Read-only comparison of two targets; optional `start_date`, `end_date` (`YYYY-MM-DD`, UTC) and `interval` (`day`, `week` or `month`; default `week`) |
 
-Example request body for `POST /youtube/fetch-comments`:
+Example request body for `POST /youtube/fetch-comments` and
+`POST /youtube/jobs`:
 
 ```json
 {
   "url": "https://www.youtube.com/watch?v=VIDEO_ID",
   "target": "KCR"
+}
+```
+
+Example job status (`GET /youtube/jobs/{job_id}`):
+
+```json
+{
+  "job_id": "5f0c3a1e9b2d4c6f8a7e1b3d5c9f0a2e",
+  "status": "running",
+  "stage": "analyzing",
+  "video_id": "VIDEO_ID",
+  "target": "KCR",
+  "video": {"youtube_video_id": "VIDEO_ID", "title": "Assembly debate"},
+  "total_comments": 1200,
+  "processed_comments": 340,
+  "saved_comments": 300,
+  "queue_position": null,
+  "created_at": "2026-12-24T10:00:00Z",
+  "started_at": "2026-12-24T10:00:02Z",
+  "finished_at": null,
+  "error": null
 }
 ```
 
@@ -512,6 +556,27 @@ Example request body for `POST /youtube/fetch-comments`:
   error message, which can include connection details such as host and user
   name. Keep the API bound to `127.0.0.1`, as in the start command above, and
   never expose this endpoint publicly.
+- **Background jobs are kept in memory only.** One worker thread in the API
+  process runs the jobs one at a time, in submission order. **Job status and
+  results are lost when the API restarts**, and a finished job is kept for
+  30 minutes (at most 50 jobs); after that its ID returns 404. Comments and
+  analyses already committed (every 100 comments) are **not** lost: submitting
+  the video again reuses them, so only the YouTube download is repeated. When
+  the API stops, queued jobs and the running job are marked `interrupted`;
+  the running job stops before its next comment and only its uncommitted
+  part is discarded.
+- **One analysis per video and target at a time.** A job and a synchronous
+  `fetch-comments` request for the same video and target (`KCR` and `K.C.R`
+  count as the same target) never run together: the later one waits for the
+  earlier one and then reuses its stored results. Different targets or videos
+  do not wait for each other, except that jobs run one at a time.
+- **`saved_comments`** counts the comments whose analysis is committed;
+  `processed_comments` may be ahead of it by up to 99 uncommitted comments.
+- **Errors are fixed texts.** A failed job reports a short code and a fixed
+  message (for example `comments_disabled` or `quota_exceeded`, with the same
+  text as the synchronous endpoint's error); unexpected errors give a generic
+  message. Exception details and stack traces are only written to the server
+  log.
 - **News endpoints are not available.** `POST /news/fetch`,
   `GET /news/articles` and `GET /news/summary` exist in
   `app/routers/news_router.py`, but the router is not registered, so these
@@ -548,7 +613,8 @@ python -m pytest -q tests
 - The tests do not call the YouTube or GNews APIs and do not load the
   transformer models (they are replaced by test stubs).
 - The suite covers target matching, stance rules, target summaries, the
-  comparison API, the `fetch-comments` endpoint, CORS configuration,
+  comparison API, the `fetch-comments` endpoint, background analysis jobs
+  (queue, progress, shutdown, coordination), CORS configuration,
   migrations and their safety guards, and the inactive News pipeline.
 - The `set` commands stay in effect for that terminal. Close it after
   testing and do not reuse it to start the backend; start the backend in a
@@ -626,6 +692,7 @@ These results describe software correctness only; see
 | Sentiment classification (RoBERTa, CardiffNLP) | ✅ Implemented |
 | Target matching and target-aware stance detection | ✅ Implemented (rule-based) |
 | Per-video target summary dashboard | ✅ Implemented |
+| Background analysis jobs with progress | ✅ Implemented – one in-process worker; job state is in memory and lost on API restart (committed analyses are kept) |
 | Leader comparison (`/compare`) | ✅ Implemented |
 | CSV export and PDF report | ✅ Implemented |
 | Alembic migrations and database safety guards | ✅ Implemented |
@@ -654,7 +721,8 @@ frontend switch). Until then, News data shown in the interface is sample data.
   precision, recall and F1 for sentiment and stance.
 - Improve sentiment analysis for Telugu and code-mixed text.
 - Expand the alias table to more leaders and parties.
-- Background job processing for very large videos and scheduled collection.
+- Durable background jobs that survive an API restart (stored in the
+  database, which needs a reviewed migration) and scheduled collection.
 - Authentication, rate limiting and HTTPS for a deployed version.
 - Containerised deployment.
 

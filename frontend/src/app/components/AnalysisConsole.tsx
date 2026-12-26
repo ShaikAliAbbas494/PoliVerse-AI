@@ -1,9 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../../api/backend";
 import motion from "../compare/motion.module.css";
 import { delay } from "../compare/components/ui";
+import {
+  JOB_STORAGE_KEY,
+  followAnalysisJob,
+  parseStoredJob,
+  progressLabel,
+  progressPercent,
+  serializeStoredJob,
+  submitAnalysisJob,
+  type AnalysisJob,
+  type StoredJob,
+} from "../../lib/analysisJob";
 
 const TARGETS = [
   "Revanth Reddy",
@@ -14,9 +25,10 @@ const TARGETS = [
 ];
 
 /**
- * The parts of the POST /youtube/fetch-comments response read by
- * this console and the dashboard (backend/app/routers/youtube_router.py).
- * Other fields pass through unchanged.
+ * The parts of the analysis response read by this console and the
+ * dashboard (backend/app/routers/youtube_router.py). The background job
+ * result (GET /youtube/jobs/{id}/result) is the same body as
+ * POST /youtube/fetch-comments. Other fields pass through unchanged.
  */
 export type FetchCommentsResponse = {
   video?: {
@@ -29,6 +41,32 @@ export type FetchCommentsResponse = {
   target_relevant_comments?: number;
   [field: string]: unknown;
 };
+
+/* sessionStorage can be unavailable (privacy settings): then a
+   reload simply does not resume the job. */
+function readStoredJob(): StoredJob | null {
+  try {
+    return parseStoredJob(window.sessionStorage.getItem(JOB_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredJob(stored: StoredJob) {
+  try {
+    window.sessionStorage.setItem(JOB_STORAGE_KEY, serializeStoredJob(stored));
+  } catch {
+    // not stored: polling still works until the page is left
+  }
+}
+
+function clearStoredJob() {
+  try {
+    window.sessionStorage.removeItem(JOB_STORAGE_KEY);
+  } catch {
+    // nothing to clear
+  }
+}
 
 type AnalysisConsoleProps = {
   target: string;
@@ -51,7 +89,92 @@ export default function AnalysisConsole({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  // Progress of the background job being followed.
+  const [job, setJob] = useState<AnalysisJob | null>(null);
+
+  // Each follow() call gets a number; a newer call, or unmounting,
+  // cancels the older one (no more requests or state updates).
+  const followRun = useRef(0);
+
+  // False after unmount: a submission that returns later must not
+  // store the job, update state or start polling.
+  const mounted = useRef(false);
+
+  // Latest callback, so follow() needs no dependency on the prop.
+  const completeRef = useRef(onAnalysisComplete);
+  useEffect(() => {
+    completeRef.current = onAnalysisComplete;
+  }, [onAnalysisComplete]);
+
+  /* -----------------------------------------------------
+     FOLLOW A JOB until it is final (polling).
+     The job ID stays in sessionStorage while it runs, so a
+     page reload resumes polling. Only cleared when the job
+     is final or no longer known to the server.
+  ----------------------------------------------------- */
+  const follow = useCallback(async (stored: StoredJob) => {
+    if (!mounted.current) {
+      return;
+    }
+    const run = ++followRun.current;
+    const cancelled = () => followRun.current !== run;
+
+    // Deferred: never update state synchronously when called
+    // from an effect.
+    await Promise.resolve();
+    if (cancelled()) {
+      return;
+    }
+    setLoading(true);
+
+    const outcome = await followAnalysisJob<FetchCommentsResponse>({
+      client: api,
+      jobId: stored.jobId,
+      isCancelled: cancelled,
+      onUpdate: setJob,
+    });
+
+    if (outcome.kind === "cancelled" || cancelled()) {
+      return;
+    }
+
+    if (outcome.kind !== "unreachable") {
+      clearStoredJob();
+    }
+
+    if (outcome.kind === "completed") {
+      const data = outcome.result;
+      completeRef.current(data, stored.target);
+      setMessage(
+        `${data.total_comments} comments fetched · ${data.target_relevant_comments ?? 0} mention ${stored.target}`
+      );
+      setYoutubeUrl("");
+    } else {
+      setError(outcome.message);
+    }
+
+    setJob(null);
+    setLoading(false);
+  }, []);
+
+  // Resume a job from before a page reload; stop polling on unmount.
+  useEffect(() => {
+    mounted.current = true;
+    const stored = readStoredJob();
+    if (stored) {
+      void follow(stored);
+    }
+    return () => {
+      mounted.current = false;
+      followRun.current += 1;
+    };
+  }, [follow]);
+
   const handleAnalyze = async () => {
+
+    if (loading) {
+      return;
+    }
 
     const cleanTarget = target.trim();
     const cleanUrl = youtubeUrl.trim();
@@ -75,51 +198,41 @@ export default function AnalysisConsole({
 
     setLoading(true);
 
-    try {
+    // Submission only validates and queues: it returns at once
+    // (202, or 200 with the same job for a duplicate). The
+    // analysis runs in the background and is polled. If the
+    // console unmounted meanwhile, nothing more happens.
+    const outcome = await submitAnalysisJob({
+      client: api,
+      url: cleanUrl,
+      target: cleanTarget,
+      isActive: () => mounted.current,
+      store: writeStoredJob,
+    });
 
-      const response = await api.post(
-        "/youtube/fetch-comments",
-        {
-          url: cleanUrl,
-          target: cleanTarget,
-        }
-      );
+    if (outcome.kind === "cancelled" || !mounted.current) {
+      return;
+    }
 
-      onAnalysisComplete(
-        response.data,
-        cleanTarget
-      );
-
-      setMessage(
-        `${response.data.total_comments} comments fetched · ${response.data.target_relevant_comments ?? 0} mention ${cleanTarget}`
-      );
-
-      setYoutubeUrl("");
-
-    } catch (err: unknown) {
+    if (outcome.kind === "error") {
 
       console.error(
         "YouTube analysis error:",
-        err
+        outcome.error
       );
 
-      // The backend's HTTPException detail is a fixed text; anything
-      // else (no response, or a non-text detail) shows the default.
-      const detail = (
-        err as { response?: { data?: { detail?: unknown } } } | null
-      )?.response?.data?.detail;
-
-      setError(
-        (typeof detail === "string" && detail) ||
-          "Unable to analyze the YouTube video."
-      );
-
-    } finally {
+      // Fixed backend texts (invalid input, queue full, ...).
+      setError(outcome.message);
 
       setLoading(false);
-
+      return;
     }
+
+    setJob(outcome.job);
+    await follow(outcome.stored);
   };
+
+  const percent = job ? progressPercent(job) : null;
 
 
   return (
@@ -330,8 +443,37 @@ export default function AnalysisConsole({
             </div>
 
             {loading && (
-              <div className="relative mt-3 h-1 overflow-hidden rounded-full bg-[#162235]">
-                <span className={motion.progress} />
+              <div className="mt-3">
+
+                {job && (
+                  <div className="mb-2 flex items-center justify-between gap-3 text-[12px] font-medium text-[#94A3B8]">
+                    <span aria-live="polite">{progressLabel(job)}</span>
+                    {percent !== null && (
+                      <span className="tabular-nums text-[#CBD5E1]">{percent}%</span>
+                    )}
+                  </div>
+                )}
+
+                {percent !== null ? (
+                  <div
+                    role="progressbar"
+                    aria-label="Analysis progress"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={percent}
+                    className="relative h-1 overflow-hidden rounded-full bg-[#162235]"
+                  >
+                    <span
+                      className="absolute inset-y-0 left-0 rounded-full bg-[#10B981] transition-[width] duration-500 motion-reduce:transition-none"
+                      style={{ width: `${percent}%` }}
+                    />
+                  </div>
+                ) : (
+                  <div className="relative h-1 overflow-hidden rounded-full bg-[#162235]">
+                    <span className={motion.progress} />
+                  </div>
+                )}
+
               </div>
             )}
 

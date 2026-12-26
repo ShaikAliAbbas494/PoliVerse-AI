@@ -176,21 +176,25 @@ class StanceServiceUsesSharedMatcher(unittest.TestCase):
 
 
 class RouterUsesSharedMatcher(unittest.TestCase):
-    """Checked from source so the test does not load the ML model."""
+    """Checked from source so the test does not load the ML model.
+
+    The analysis (with is_target_mentioned) moved from the router to
+    app/services/youtube_analysis.py, shared by the synchronous
+    endpoint and the background jobs (Phase 3)."""
 
     def test_router_delegates_to_shared_matcher(self):
-        path = os.path.join(
-            os.path.dirname(__file__), "..", "app", "routers", "youtube_router.py"
-        )
-        with open(path, encoding="utf-8") as f:
-            tree = ast.parse(f.read())
+        app_dir = os.path.join(os.path.dirname(__file__), "..", "app")
+        for module in (("routers", "youtube_router.py"), ("services", "youtube_analysis.py")):
+            with open(os.path.join(app_dir, *module), encoding="utf-8") as f:
+                names = {
+                    t.id
+                    for node in ast.parse(f.read()).body if isinstance(node, ast.Assign)
+                    for t in node.targets if isinstance(t, ast.Name)
+                }
+            self.assertNotIn("TARGET_ALIASES", names, f"{module[1]} must not keep its own alias table")
 
-        names = {
-            t.id
-            for node in tree.body if isinstance(node, ast.Assign)
-            for t in node.targets if isinstance(t, ast.Name)
-        }
-        self.assertNotIn("TARGET_ALIASES", names, "router must not keep its own alias table")
+        with open(os.path.join(app_dir, "services", "youtube_analysis.py"), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
 
         func = next(
             n for n in tree.body
@@ -440,15 +444,21 @@ class RouterRejectsAmbiguousTargets(unittest.TestCase):
             source = f.read()
         tree = ast.parse(source)
 
-        func = next(
-            n for n in tree.body
-            if isinstance(n, ast.FunctionDef) and n.name == "fetch_comments"
-        )
-        calls = {
-            n.func.id for n in ast.walk(func)
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-        }
-        self.assertIn("is_ambiguous_target", calls)
+        def calls_in(name):
+            func = next(
+                n for n in tree.body
+                if isinstance(n, ast.FunctionDef) and n.name == name
+            )
+            return {
+                n.func.id for n in ast.walk(func)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+            }
+
+        # One validation function, used by the synchronous endpoint and
+        # by job submission (Phase 3).
+        self.assertIn("is_ambiguous_target", calls_in("validate_analysis_request"))
+        self.assertIn("validate_analysis_request", calls_in("fetch_comments"))
+        self.assertIn("validate_analysis_request", calls_in("submit_analysis_job"))
         self.assertIn("Enter one leader or party", source)
 
 
